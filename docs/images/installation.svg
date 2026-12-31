@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 380" width="1040" height="380" role="img" aria-labelledby="title desc">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <title id="title">首次安装 Multi-Probe，哪颗芯片会被写入？</title>
+  <desc id="desc">上行保留原厂 WCH-LinkE，向外接的 V303 开发板写入 303-full。下行使用另一支独立 RV 下载器，向 WCH-LinkE 的 V305 写入 linke-full。两种接法任选一种。</desc>
+  <defs>
+    <linearGradient id="field" x2="1" y2="1">
+      <stop stop-color="#0f2b3e"/><stop offset="1" stop-color="#081427"/>
+    </linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#90b5cd" opacity=".14"/>
+    </pattern>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#b7ccdb"/><stop offset=".5" stop-color="#f5f7fa"/><stop offset="1" stop-color="#809cb4"/>
+    </linearGradient>
+    <pattern id="pins" width="10" height="9" patternUnits="userSpaceOnUse">
+      <rect x="1" y="1" width="7" height="7" rx="1.5" fill="#102331"/><circle cx="4.5" cy="4.5" r="2.2" fill="#eec677"/>
+    </pattern>
+    <g id="computer" fill="none" stroke="#bed3df" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6" y="1" width="66" height="45" rx="5" fill="#192e41"/>
+      <path d="M0 53h78l-5 4H5Z" fill="#bed3df"/>
+      <path d="m21 15 9 8-9 8m16 0h14" stroke="#73d7e0"/>
+    </g>
+    <g id="chip">
+      <g fill="none" stroke="#a3b6c5" stroke-width="4" stroke-dasharray="2 3">
+        <path d="M0 -2H29M0 32H29M-2 0V30M32 0V30"/>
+      </g>
+      <rect width="30" height="30" rx="3" fill="#101e2a" stroke="#0a1320"/>
+      <circle cx="6" cy="6" r="1.8" fill="#8399ac"/>
+      <path d="M10 15h12m-12 4h8" stroke="#516674" stroke-width="1.5"/>
+    </g>
+    <g id="linke">
+      <path d="M-30 -17h33v34h-33z" stroke="#9aaec0" fill="url(#metal)"/>
+      <path d="M-22 -10h7v6h-7zm0 14h7v6h-7z" fill="#335065"/>
+      <rect x="-2" y="-26" width="115" height="54" rx="6" fill="#081624"/>
+      <rect x="-2" y="-28" width="115" height="54" rx="6" fill="#165c85" stroke="#61b5db" stroke-width="1.5"/>
+      <path d="M8 -8h9l5 5h10m-24 7h8l6 6h10m30-18h12l6-6h17m-32 11h31m-32 6h18l6 6h11M64 10l8 8h27" fill="none" stroke="#4e9ec6" stroke-width="1.5"/>
+      <use href="#chip" x="32" y="-16"/>
+      <rect x="9" y="-22" width="11" height="5" rx="2" fill="#78ffd6"/>
+      <rect x="71" y="-5" width="14" height="10" rx="3" fill="url(#metal)"/>
+      <rect x="94" y="-21" width="13" height="40" rx="1" fill="#102738"/>
+      <path d="M100 -15h19M100 -5h19M100 5h19M100 15h19" stroke="#f6d386" stroke-width="4"/>
+    </g>
+    <g id="evt">
+      <rect x="-29" y="-36" width="148" height="76" rx="7" fill="#081624"/>
+      <rect x="-29" y="-38" width="148" height="76" rx="7" fill="#096052" stroke="#59d4ac" stroke-width="1.5"/>
+      <path d="M-14 -22h22l8 7h12m-42 35H5l12-12h12M62 -9h12l12-13h14M61 4h16l8 8h24M62 12l8 9h37" stroke="#4ab198" stroke-width="1.5" fill="none"/>
+      <rect x="-10" y="-36" width="110" height="9" fill="url(#pins)"/>
+      <rect x="-10" y="27" width="110" height="9" fill="url(#pins)"/>
+      <path d="M-20 -29h1m107 0h1m-109 58h1m127 0h1" fill="none" stroke="#e4cf8b" stroke-width="5" stroke-linecap="round"/>
+      <rect x="-34" y="-12" width="25" height="24" rx="2" fill="url(#metal)"/>
+      <rect x="-5" y="-7" width="14" height="14" rx="2" fill="#aac3c4"/>
+      <circle cx="2" cy="0" r="5" fill="#193e42"/>
+      <use href="#chip" transform="translate(45 0) rotate(45) translate(-15 -15)"/>
+      <rect x="76" y="-7" width="18" height="13" rx="4" fill="url(#metal)"/>
+      <rect x="101" y="-15" width="9" height="30" rx="2" fill="#112832"/>
+      <path d="M105 -11v22" stroke="#f5cd78" stroke-width="4" stroke-dasharray="4 5"/>
+    </g>
+    <g id="writer">
+      <rect x="-30" y="-27" width="149" height="56" rx="9" fill="#081624"/>
+      <rect x="-30" y="-30" width="149" height="56" rx="9" fill="#2d4256" stroke="#809bb3" stroke-width="1.5"/>
+      <rect x="-34" y="-12" width="11" height="20" rx="3" fill="url(#metal)"/>
+      <path d="M94 -29v54" stroke="#132435" stroke-width="2"/>
+      <path d="M104 -14h20m-20 12h20m-20 12h20" stroke="#f4cc7a" stroke-width="5"/>
+      <circle cx="-11" cy="-13" r="3" fill="#66dcca"/>
+      <text x="34" y="6" font-size="23" font-weight="700" fill="#edf6fc">RV</text>
+    </g>
+    <g id="arrow" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0h110m-9-7 9 7-9 7"/>
+    </g>
+  </defs>
+  <rect width="1040" height="380" rx="16" fill="url(#field)"/>
+  <rect width="1040" height="380" rx="16" fill="url(#grid)"/>
+  <g text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei','Noto Sans CJK SC',sans-serif" fill="#f1f7fc">
+    <g fill="#9cbacf" font-size="17" font-weight="600" letter-spacing="2">
+      <text x="101" y="40">安装方式</text>
+      <text x="235" y="40">电脑</text>
+      <text x="469" y="40">下载器</text>
+      <text x="774" y="40">写入目标</text>
+      <text x="941" y="40">构建预设</text>
+    </g>
+    <path d="M30 59H1010M30 211H1010" stroke="#54738e" stroke-opacity=".44"/>
+    <rect x="682" y="71" width="334" height="127" rx="12" fill="#0d393b" stroke="#38766d"/>
+    <rect x="682" y="224" width="334" height="127" rx="12" fill="#153152" stroke="#395e87"/>
+    <g font-weight="600" font-size="22">
+      <text x="101" y="127" fill="#6ce6bf">保留原厂</text>
+      <text x="101" y="155">LinkE</text>
+      <text x="101" y="280" fill="#86caff">改刷 LinkE</text>
+      <text x="101" y="308">本体</text>
+    </g>
+    <use href="#computer" x="196" y="97"/>
+    <use href="#computer" x="196" y="250"/>
+    <use href="#linke" x="424" y="121"/>
+    <use href="#writer" x="424" y="274"/>
+    <use href="#evt" x="729" y="121"/>
+    <use href="#linke" x="729" y="274"/>
+    <g color="#80a5be">
+      <use href="#arrow" transform="translate(288 121) scale(.82 1)"/>
+      <use href="#arrow" transform="translate(288 274) scale(.82 1)"/>
+    </g>
+    <use href="#arrow" color="#66e5c0" x="558" y="121"/>
+    <use href="#arrow" color="#7cc8ff" x="558" y="274"/>
+    <g fill="#bcd2e3" font-size="17">
+      <text x="332" y="108">USB</text><text x="332" y="261">USB</text>
+      <text x="612" y="108">CLK / DIO</text><text x="612" y="261">CLK / DIO</text>
+      <text x="612" y="146">GND</text><text x="612" y="299">GND</text>
+    </g>
+    <g font-size="19" font-weight="600">
+      <text x="469" y="181">原厂 WCH-LinkE</text>
+      <text x="469" y="334">独立 RV 下载器</text>
+      <text x="774" y="181">V303 EVT</text>
+      <text x="774" y="334">WCH-LinkE</text>
+    </g>
+    <g font-family="'Cascadia Mono',Consolas,monospace" font-weight="700" font-size="22">
+      <text x="941" y="129" fill="#83f1cb">303-full</text>
+      <text x="941" y="282" fill="#9edbff">linke-full</text>
+    </g>
+    <g font-size="16" fill="#c7d9e8">
+      <text x="941" y="157">CH32V303</text>
+      <text x="941" y="310">CH32V305</text>
+    </g>
+  </g>
+</svg>
