@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/pinctrl/rpi-pico-rp2040-pinctrl.h>
+
+/ {
+	probe: debug-probe {
+		compatible = "zephyr,multi-probe";
+		led-gpios = <&gpio0 25 GPIO_ACTIVE_HIGH>;
+		target_a: target-a {
+			clk-gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
+			dio-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
+			reset-gpios = <&gpio0 12 GPIO_ACTIVE_LOW>;
+			tdi-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;
+			tdo-gpios = <&gpio0 14 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&pinctrl {
+	probe_uart1: probe-uart1 {
+		group1 { pinmux = <UART1_TX_P8>; };
+		group2 {
+			pinmux = <UART1_RX_P9>;
+			input-enable;
+		};
+	};
+};
+
+probe_uart: &uart1 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&probe_uart1>;
+	pinctrl-names = "default";
+};
+
+#include "one_cdc.dtsi"

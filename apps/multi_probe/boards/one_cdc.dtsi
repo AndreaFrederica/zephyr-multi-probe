@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+&zephyr_udc0 {
+	probe_cdc: probe-cdc {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Target UART";
+	};
+};
+
+/ {
+	serial_a: target-serial {
+		compatible = "zephyr,probe-uart";
+		uart = <&probe_uart>;
+		cdc = <&probe_cdc>;
+		tcp-port = <7000>;
+	};
+};

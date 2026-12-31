@@ -1,0 +1,399 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>WCH-LinkE 源码对照 · Multi-Probe</title>
+<style>
+:root{color-scheme:light;--ink:#182437;--soft:#57687b;--line:#dae1e7;--accent:#045f53;--tint:#dff3ed;
+ --mono:ui-monospace,Consolas,"Liberation Mono",monospace;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:var(--ink)}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}body{display:grid;grid-template:58px minmax(0,1fr)/218px minmax(0,1fr);height:100vh}
+button,select,input{font:inherit;color:inherit;border:1px solid #cad4de;border-radius:6px;padding:5px 10px;background:white}
+button,select{cursor:pointer}button:hover,select:hover{background:#f0f6f6}button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #007f71;outline-offset:2px}
+header{grid-column:1/-1;display:flex;align-items:center;padding:0 21px;gap:13px;border-bottom:1px solid var(--line)}
+header strong{font-size:16px;letter-spacing:-.3px}header small{color:var(--soft);margin-left:auto}header b{background:var(--accent);padding:4px 7px;border-radius:7px;color:white;font:700 15px var(--mono)}
+header span{border-left:1px solid var(--line);padding-left:14px;font-weight:600}header button{font-size:13px}
+nav{overflow:auto;border-right:1px solid var(--line);background:#f7f9fb;padding:2px 12px 18px}
+nav h2{font-size:12px;color:var(--soft);font-weight:600;margin:19px 10px 6px;letter-spacing:.04em}
+nav a{display:flex;align-items:center;justify-content:space-between;text-decoration:none;border-radius:6px;color:#34465a;padding:7px 10px;font:14px/1.4 var(--mono)}
+nav a:hover{background:#eaf0f4}nav a[aria-current]{background:var(--tint);font-weight:700;color:var(--accent)}nav a[aria-current]:after{content:'›';font-size:16px}
+main{display:flex;flex-direction:column;min-height:0;padding:20px 22px 14px}h1{font-size:21px;line-height:1.35;font-weight:650;letter-spacing:-.4px}
+#note{color:#46586b;font-size:13px;margin:6px 0 14px;max-width:1060px}#tools{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:13px;margin-bottom:13px}
+#info{margin-left:auto;color:var(--soft);font-size:12px}#info em{color:#ab3529;font-style:normal}#info strong{color:var(--accent)}
+#tools button[aria-pressed=true]{border-color:#81bfaf;background:var(--tint);color:var(--accent);font-weight:600}
+#tools input{width:158px}.bar{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:9px 9px 0 0;background:#f7f9fb}
+.bar div{padding:10px 14px;min-width:0}.bar div:nth-child(2){border-left:1px solid var(--line)}.bar span,.bar a{color:var(--accent);font-weight:600;font-size:13px;overflow-wrap:anywhere}.bar code{display:block;color:var(--soft);font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+#code{overflow:auto;border:1px solid var(--line);border-top:none;border-radius:0 0 9px 9px;background:#fff;min-height:100px;scrollbar-gutter:stable;overscroll-behavior:contain}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));font:12.5px/1.6 var(--mono)}.row>div{display:grid;grid-template-columns:46px minmax(0,1fr);min-width:0}
+.row>div+div{border-left:1px solid var(--line)}.row i{font-style:normal;text-align:right;padding-right:10px;color:#758295;user-select:none}
+.row code{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;padding:0 7px;font:inherit}.row .blank{background:#f6f8fa}
+.row .old{background:#ffebe8}.row .new{background:#ddf6e9}.row .hot{background:#fff1c4;box-shadow:inset 3px 0 #ca8a04}
+.row.active{outline:2px solid #00766a;outline-offset:-2px}.row:hover{box-shadow:inset 0 0 0 100px #64748b0e}.row mark{background:#f8df70;color:inherit}
+.gap{padding:6px 13px;background:#eaf1f8;color:#52657e;border-block:1px solid var(--line);font:12px/1.3 var(--mono)}
+footer{font-size:12px;color:var(--soft);margin-top:11px}dialog{max-width:min(750px,92vw);max-height:80vh;border:1px solid var(--line);border-radius:10px;padding:22px;color:inherit}
+dialog::backdrop{background:#14243e55}dialog button{float:right}dialog h2{font-size:17px}dialog pre{font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}dialog p{margin:12px 0}
+#mobile,.bar[hidden]{display:none}
+#code.overview{border:1px solid var(--line);border-radius:9px;scrollbar-gutter:auto}
+.overview table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;line-height:1.55}
+.overview th{position:sticky;top:0;text-align:left;font-weight:600;color:#47596b;background:#f0f4f7;z-index:1;white-space:nowrap}
+.overview td,.overview th{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.overview td:first-child{font-weight:600;min-width:126px}.overview td:last-child{min-width:206px}
+.overview tbody tr:hover{background:#f5faf9}.overview a,#tools a{color:var(--accent);text-underline-offset:3px;font-weight:600}
+.overview a:hover{color:#173751}.overview tr:last-child td{border-bottom:0}
+.overview .ref{text-align:center;white-space:nowrap;padding:12px 5px;font:12px/1.7 var(--mono);color:#a1abb7}
+.overview .ref a{font-weight:500}.overview .ref:last-of-type a{font-weight:700}
+.overview .id{display:block;margin-bottom:2px;color:var(--soft);font:12px/1.6 var(--mono)}
+.overview .fix{width:32%}.overview .impact{width:20%}#tools .selectFile{min-width:0;max-width:min(580px,100%)}
+#code.fullfile .row{display:block}#code.fullfile .row>div:first-child{display:grid}#code.fullfile .row>div+div{display:none}
+@media(max-width:1100px){.overview td,.overview th{padding:8px}.overview .ref{padding:9px 4px}}
+@media(max-width:760px){.overview table,.overview tbody,.overview tr,.overview td{display:block}.overview thead{display:none}
+.overview tbody tr{padding:9px 12px;border-bottom:1px solid var(--line)}.overview td{border:0;padding:4px 0}.overview td:first-child{font-size:15px}
+.overview td:not(:first-child)::before{content:attr(data-name);color:var(--soft);font-size:12px;margin-right:7px}.overview .id{display:inline;margin-right:8px}
+.overview td.ref{display:inline-block;border:1px solid var(--line);border-radius:5px;margin:2px 4px 3px 0;padding:2px 5px}.overview td.ref.empty{display:none}
+.overview .fix,.overview .impact{width:auto}.overview tr:last-child{border-bottom:none}}
+@media(max-width:950px){body{grid-template-columns:minmax(0,1fr)}nav{display:none}#mobile{display:block;margin-bottom:11px;width:100%}main{padding:12px}header span,header small{display:none}header button{margin-left:auto}.row{font-size:12px}.row>div{grid-template-columns:34px minmax(0,1fr)}.row i{padding-right:4px}.row code{padding:0 3px}.bar div{padding:7px}}
+@media(max-width:620px){body{grid-template-rows:50px minmax(0,1fr)}header{padding:0 12px}h1{font-size:18px}#info{margin-left:0}#tools input{width:116px}#tools{gap:4px}#tools button{padding:4px 6px}.bar{gap:0}.bar div{padding:5px 6px;cursor:pointer}.bar div:hover{background:#eaf1f8}.bar div[aria-pressed=true]{box-shadow:inset 0 -3px var(--accent);background:var(--tint)}.bar span,.bar a,.bar code{font-size:11px}.bar code{display:none}.row{grid-template-columns:minmax(0,1fr)}
+#code[data-side="0"] .row>div:nth-child(2),#code[data-side="1"] .row>div:first-child{display:none}.row>div+div{border:0}.row>div.blank{min-height:6px;border-left:3px solid #c7d1df}.row i{padding-right:6px}#tools{margin-bottom:7px}.bar div:focus-visible{outline:2px solid #007f71}.bar span{display:block;line-height:1.5}footer{line-height:1.35}}
+</style>
+<header><b>&lt;/&gt;</b><strong>Multi-Probe</strong><span>WCH-LinkE 源码对照</span><small>离线阅读 · SHA-256 已核对</small><button id="about">来源与许可</button></header>
+<nav aria-label="文件对照"></nav>
+<main>
+<select id="mobile" aria-label="文件对照"></select>
+<h1></h1><p id="note"></p>
+<div id="tools"></div>
+<div class="bar"></div><section id="code" tabindex="0" aria-label="并排源码"></section>
+<footer>探针端对照使用开源 hybridlink 和 Multi-Probe。WCH 原厂 LinkE 固件的完整源码未找到。行号对应各自的源文件。</footer>
+</main>
+<dialog><button id="close">关闭</button><h2>代码来源与许可</h2>
+<p>点击公开仓库名可访问固定提交。阅读本页无需联网。哈希值按 LF 换行计算。Multi-Probe 文件来自生成时的本地工作区。公共补丁只含 wch-write.patch，未包含构建脚本对不同传输方式的适配。</p>
+<p>OpenOCD 文件遵循 <a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noreferrer">GPL-2.0-or-later</a>。hybridlink 及其衍生代码、wlink 和 ch32rv 的 MIT 许可见下方。页面生成工具遵循 Apache-2.0。</p>
+<pre id="license"></pre><h2>输入摘要</h2><pre id="hashes"></pre></dialog>
+<script id="data" type="application/json">__REVIEW_DATA__</script>
+<script>
+"use strict";
+const $ = id => document.querySelector(id);
+const {views, files, license, patch, guide, issues, commands, trees} = JSON.parse($('#data').textContent);
+const keys=Object.keys(files).sort();
+const code = $('#code'), tools = $('#tools'), menu = $('#mobile');
+const narrow=window.matchMedia('(max-width:620px)');
+let side=0;
+function selectSide(i){
+  side=i;
+  code.dataset.side=i;
+  document.querySelectorAll('.bar div').forEach((el,n)=>el.setAttribute('aria-pressed',n===i));
+}
+narrow.addEventListener('change',()=>{if(!current.index)renderHeading();});
+const lines = file => file.text.replace(/\n$/, '').split('\n');
+const add = (root, tag, text, cls) => {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (cls) el.className = cls;
+  root.append(el);
+  return el;
+};
+const btn = (label, action) => {
+  const b = add(tools, 'button', label);
+  b.onclick = action;
+  return b;
+};
+$('#about').onclick = () => $('dialog').showModal();
+$('#close').onclick = () => $('dialog').close();
+$('#license').textContent = license;
+const refs=$('#hashes');
+for(const [key,file] of Object.entries(files)){
+  if(file.url)Object.assign(add(refs,'a',key),{href:file.url,target:'_blank',rel:'noreferrer'});
+  else refs.append(key);
+  refs.append('\n'+file.sha+'\n\n');
+}
+if(patch) refs.append('tools/wch-write.patch\n'+patch);
+if(guide){
+  $('footer').textContent='两份第三方探针源码供本地核对。未找到原厂 LinkE 固件完整源码。黄色标出关键行，行号对应原文件。';
+  $('dialog p').textContent='点击仓库名可查看固定提交的原文件。摘要按 LF 换行计算。Multi-Probe 文件来自生成时的本地工作区。';
+  $('dialog p+p').textContent='本页由本机生成。V307 和 Bluepill 两个项目未见独立的许可文件，发布包未附这两套源码。生成工具和测试采用 Apache-2.0，WCH OpenOCD 采用 GPL-2.0-or-later。hybridlink 及其衍生代码的 MIT 许可见下方。';
+}
+if(issues){
+  $('footer').textContent='原厂 LinkE 固件与 Utility 完整源码未取得。本页展示主机、兼容固件与本地实现的源码依据，实机验收另计。';
+  $('header small').textContent=trees+' 个上游项目 · '+keys.length+' 份文件 · 离线可读';
+  $('dialog p+p').textContent='此文件供本地核对。V307 与 Bluepill 未见独立许可，发布包只提供生成器。原始文件以各自仓库和文件头的条款为准。OpenOCD 遵循 GPL-2.0-or-later，hybridlink、wlink、ch32rv 的 MIT 许可见下方。公共补丁仅指 wch-write.patch，传输适配另见构建脚本。';
+}
+let last, current, leftKey, rightKey, a, b;
+views.forEach(({group,title}, i) => {
+  if (last !== group) add($('nav'), 'h2', last = group);
+  add($('nav'), 'a', title).href = '#'+i;
+  add(menu, 'option', group+' / '+title).value = i;
+});
+menu.onchange = () => { location.hash = menu.value; };
+function heading(file, i) {
+  const cell = add($('.bar'), 'div');
+  if (narrow.matches) {
+    const title=file.label.split(' · ')[0];
+    add(cell,'span',(i?'右 · ':'左 · ')+title);
+    cell.setAttribute('role','button');cell.tabIndex=0;
+    cell.onclick=()=>selectSide(i);
+    cell.onkeydown=e=>{if (e.key==='Enter'||e.key===' '){e.preventDefault();selectSide(i);}};
+    return;
+  }
+  const label = add(cell, file.url ? 'a' : 'span', file.label+(file.url?' ↗':''));
+  if (file.url) Object.assign(label, {href:file.url, target:'_blank', rel:'noreferrer'});
+  cell.title = file.sha;
+  add(cell, 'code', file.name);
+}
+function renderHeading(){
+  $('.bar').replaceChildren();
+  heading(files[leftKey],0);heading(files[rightKey],1);
+  selectSide(side);
+}
+function row(root, i, j, left, right, query='') {
+  const r = add(root, 'div', undefined, 'row');
+  for (const [idx,src,cls] of [[i,a,left],[j,b,right]]) {
+    const cell = add(r, 'div', undefined, idx === null ? 'blank' : cls);
+    if (idx === null) continue;
+    add(cell, 'i', idx+1);
+    const line=src[idx], out=add(cell,'code');
+    const pos=query ? line.toLowerCase().indexOf(query) : -1;
+    if (pos<0) out.textContent=line;
+    else {
+      out.append(line.slice(0,pos));
+      add(out,'mark',line.slice(pos,pos+query.length));
+      out.append(line.slice(pos+query.length));
+    }
+  }
+  return r;
+}
+function cacheView() {
+  $('h1').textContent='为什么 Flash 写对了，校验却读回全零？';
+  const stages = [
+    ['1  覆盖槽位','const uint32_t prog[]','(hi << 12)',
+     '左侧 OpenOCD 命中缓存就跳过 DMI 写入。右侧 V4 编程借用第 3 个槽位（0x22），用 lui 替换了 ebreak。未恢复时，下一次读取会继续执行状态轮询，结果变成零。'],
+    ['2  保存原值','static bool save_progbuf(', 'saved_prog[saved_words]',
+     '左侧主机继续复用已有指令。右侧在第一次改写前保存各槽原值。普通访存保留 2 个槽，V4 流式写入扩展到 7 个，覆盖 0x22。'],
+    ['3  恢复现场','bool rvdm_end(', 'saved_prog[i]',
+     '右侧在末次应答前还原 s0、s1、所有使用过的指令槽和 DATA0。主机下次跳过相同指令时，0x22 仍是 ebreak。V303 和 V317 模型的 620 字节读回均与输入一致。']
+  ];
+  function show(k) {
+    const [,start,hot,text]=stages[k];
+    $('#note').textContent=text;
+    buttons.forEach((button,i) => button.setAttribute('aria-pressed',i===k));
+    const i=a.findIndex((s,n) => s.includes('static int riscv013_write_progbuf(') && a[n+1]==='{');
+    const j=b.findIndex(s=>s.includes(start));
+    code.replaceChildren();
+    if (i<0 || j<0) {
+      add(code,'p','函数已改名，请在 rvdm.c 全文中核对当前实现。');
+      return;
+    }
+    for (let n=0;n<17;n++) row(code, i+n,j+n, a[i+n].includes('if (dm->progbuf_cache')?'hot':'', b[j+n]?.includes(hot)?'hot':'');
+    if(narrow.matches&&k>0)selectSide(1);
+    code.scrollTop=0;
+  }
+  const buttons=stages.map(([label],k)=>btn(label,()=>show(k)));
+  btn('查看 rvdm.c 全文 →',()=>{location.hash=views.findIndex(v=>v.b===current.b && v.blocks)+'-all';});
+  add(tools,'span','按用途并排 · 黄色标出关键行').id='info';
+  show(0);
+}
+function wordView() {
+  $('h1').textContent='为什么显示读取成功，字节顺序却反了？';
+  const stages=[
+    ['1  wlink',current.a,'chunk.reverse();',
+     'wlink 按 4 字节向上补齐读取长度。返回数据时，主机会逐字反转。原始内存 B7 02 00 08 应在 EP82 上传输为 08 00 02 B7。'],
+    ['2  ch32rv',current.second,'buf.swap(i, i + 3);',
+     'ch32rv 每次最多读取 16 KiB，交换每个字的首尾和中间字节，再裁掉非对齐请求多读的部分。这里的规则只用于 02 0c 读内存。'],
+    ['3  固件移植',current.origin,'memcpy(&buf[i], &w, 4);',
+     '左侧 hybridlink 沿用目标内存的小端顺序。右侧固件按请求起点分组，每个完整字按高字节在前传输。刻意请求不足四字节的尾部按地址顺序返回。']
+  ];
+  const j=b.findIndex(line=>line.includes('i ^ 3u'));
+  function show(k){
+    const [,key,hot,note]=stages[k];
+    leftKey=key; a=lines(files[key]);renderHeading();
+    const i=a.findIndex(line=>line.includes(hot));
+    $('#note').textContent=note;
+    buttons.forEach((el,n)=>el.setAttribute('aria-pressed',n===k));
+    code.replaceChildren();
+    if(i<0||j<0){add(code,'p','找不到读取函数，请核对输入的源码版本。');return;}
+    for(let n=-10;n<=9;n++) {
+      row(code,i+n<a.length?i+n:null,j+n<b.length?j+n:null,
+          n===0||(k===1&&n===1)?'hot':'',n===0?'hot':'');
+    }
+    code.scrollTop=0;
+  }
+  const buttons=stages.map(([label],k)=>btn(label,()=>show(k)));
+  btn('查看 wch.c 全文 →',()=>{location.hash=views.findIndex(v=>v.b===current.b&&v.blocks)+'-all';});
+  add(tools,'span','主机解码与探针发送 · 黄色标出关键行').id='info';
+  show(0);
+}
+function fileLink(root, label, spot){
+  const anchor=add(root,'a',label);
+  anchor.href='#2-'+keys.indexOf(spot.key)+'-'+spot.line;
+  anchor.title=files[spot.key].label+' / '+files[spot.key].name+' · '+spot.line;
+}
+function overviewView(index){
+  const audit=index==='issues';
+  $('h1').textContent=audit?'WCH-LinkE · '+issues.length+' 项兼容性问题':'命令入口与实现范围';
+  $('#note').textContent=audit?'点击问题名，并排查看主机调用、固件处理和修正位置。行号对应生成时的原文件。':
+    '点击行号打开原文件。表格提取请求字面量与分派入口。横线表示在所列入口未检出，分支存在也可能只返回固定值。';
+  const search=add(tools,'input');search.type='search';search.placeholder='筛选表格';search.setAttribute('aria-label','筛选表格');
+  add(tools,'a',audit?'查看命令覆盖':'返回问题总表').href=audit?'#1':'#0';
+  add(tools,'a','浏览全部文件').href='#2';
+  const counter=add(tools,'span');counter.id='info';
+  code.className='overview';code.setAttribute('aria-label',$('h1').textContent);code.replaceChildren();
+  const table=add(code,'table'),head=add(add(table,'thead'),'tr'),body=add(table,'tbody');
+  const labels=audit?['问题与源码','源码发现','实际影响','本轮处理']:
+    ['命令组','WCH','hathach','wlink','IAP','hybrid','V307','Bluepill','本项目','判断依据'];
+  labels.forEach((s,i)=>{const th=add(head,'th',s,audit?['','','impact','fix'][i]:(i>0&&i<9?'ref':''));th.scope='col';});
+  const rows=(audit?issues:commands).map(entry=>{
+    const tr=add(body,'tr');let n=0;
+    const td=(cls)=>{const cell=add(tr,'td',undefined,cls);cell.dataset.name=labels[n++];return cell;};
+    const title=td();add(title,'span',entry.id||'0x'+entry.cmd,'id');
+    if(audit){
+      add(title,'a',entry.title+' →').href='#'+entry.view;
+      td().textContent=entry.finding;td('impact').textContent=entry.impact;td('fix').textContent=entry.change;
+    }else{
+      title.append(entry.label);
+      entry.sites.forEach(spot=>{const cell=td(spot?'ref':'ref empty');if(spot)fileLink(cell,'L'+spot.line,spot);else cell.textContent='—';});
+      td().textContent=entry.note;
+    }
+    return tr;
+  });
+  function filter(){
+    const q=search.value.trim().toLowerCase();let shown=0;
+    rows.forEach(r=>{const ok=r.textContent.toLowerCase().includes(q);r.style.display=ok?'':'none';if(ok)shown++;});
+    counter.textContent=shown+' / '+rows.length+' 项';code.scrollTop=0;
+  }
+  search.oninput=filter;filter();
+}
+function fileView(which,requested){
+  const k=Number.isInteger(which)&&keys[which]?which:keys.indexOf('multi-probe/src/wch/wch.c');
+  const file=files[keys[k]];
+  $('h1').textContent=file.label;
+  $('#note').textContent=file.name;
+  const select=add(tools,'select',undefined,'selectFile');select.setAttribute('aria-label','源文件');
+  keys.forEach((key,n)=>{add(select,'option',key).value=n;});select.value=k;
+  select.onchange=()=>{location.hash='2-'+select.value;};
+  const input=add(tools,'input');input.type='search';input.placeholder='查找源码或 :行号';input.setAttribute('aria-label','查找全文');
+  const find=btn('下一处',()=>search(1));
+  const count=add(tools,'span');count.id='info';
+  if(file.url)Object.assign(add(tools,'a','固定提交 ↗'),{href:file.url,target:'_blank',rel:'noreferrer'});
+  code.className='fullfile';code.setAttribute('aria-label','源文件全文');
+  a=lines(file);b=[];let pos=0;
+  function jump(n){
+    code.querySelector('.active')?.classList.remove('active');
+    const el=code.children[n-1];
+    if(!el){count.textContent='无匹配';return;}
+    el.classList.add('active');el.scrollIntoView({block:'center'});pos=n;count.textContent=n+' / '+a.length+' 行';
+  }
+  function search(dir){
+    const q=input.value.trim().toLowerCase();if(!q)return;
+    if(/^:\d+$/.test(q)){jump(Number(q.slice(1)));return;}
+    for(let n=1;n<=a.length;n++){
+      const i=(pos-1+a.length+dir*n)%a.length;
+      if(a[i].toLowerCase().includes(q)){jump(i+1);return;}
+    }
+    count.textContent='无匹配';
+  }
+  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search(e.shiftKey?-1:1);}};
+  const fragment=document.createDocumentFragment();a.forEach((_,n)=>row(fragment,n,null,'',''));
+  code.replaceChildren(fragment);code.scrollTop=0;count.textContent=a.length+' 行';if(requested)jump(requested);
+}
+function guideView(index,stage) {
+  $('h1').textContent=current.question;
+  const steps=current.steps;
+  const k=Number.isInteger(stage)&&steps[stage]?stage:0;
+  const {left,right,note}=steps[k];
+  leftKey=left.key; rightKey=right.key;
+  a=lines(files[leftKey]); b=lines(files[rightKey]);
+  renderHeading();
+  [left,right].forEach(({line},i)=>{
+    const link=$('.bar').children[i].querySelector('a');
+    if(link)link.href+='#L'+line;
+  });
+  $('#note').textContent=note;
+  steps.forEach(({label},n)=>{
+    const button=btn(label,()=>{location.hash=index+'-'+n;});
+    button.setAttribute('aria-pressed',n===k);
+  });
+  if(issues){fileLink(tools,'左侧全文',left);fileLink(tools,'右侧全文',right);}
+  add(tools,'span','按调用阶段对照 · 行号独立').id='info';
+  code.replaceChildren();
+  const i=left.line-1,j=right.line-1;
+  const first=Math.min(i,j,8);
+  for(let n=-first;n<16;n++) {
+    if(i+n>=a.length && j+n>=b.length)break;
+    row(code,i+n<a.length?i+n:null,j+n<b.length?j+n:null,n===0?'hot':'',n===0?'hot':'');
+  }
+  code.scrollTop=0;
+}
+function diffView(all) {
+  const {group,title,blocks}=current;
+  $('h1').textContent=group+' / '+title;
+  $('#note').textContent=group==='探针固件' ? '左侧是开源固件原文件，右侧是 Zephyr 应用中的移植版本。' :
+    group==='随包公共补丁' ? '右侧为左侧源码在临时目录应用 wch-write.patch 的结果。三个 Windows WCH 构建共用该补丁，传输适配另见构建脚本。' :
+    '两份均为各分支的原始主机源码。要确认本项目的改动，请选「随包公共补丁」。';
+  let plus=0, minus=0, count=0, position=-1, targets=[];
+  for (const [op,x,y,u,v] of blocks) if (op!=='equal') { plus+=v-u; minus+=y-x; count++; }
+  const toggle=btn('',()=>{all=!all;render();});
+  const prev=btn('上一处',()=>move(-1));
+  const next=btn('下一处',()=>move(1));
+  const input=add(tools,'input');
+  input.type='search'; input.placeholder='查找源码，回车跳转'; input.setAttribute('aria-label','查找两侧源码');
+  const status=add(tools,'span');status.setAttribute('aria-live','polite');
+  const info=add(tools,'span');info.id='info';
+  add(info,'em','−'+minus); add(info,'strong','  +'+plus); info.append('  ·  '+count+' 处改动');
+  function move(step) {
+    if (!targets.length) return;
+    if (position>=0) targets[position].classList.remove('active');
+    position=(position<0 ? (step>0?0:targets.length-1) : (position+step+targets.length)%targets.length);
+    const line=targets[position];line.classList.add('active');
+    if(narrow.matches){
+      const marked=line.querySelector('mark')?.parentElement.parentElement;
+      if (marked) selectSide(Number(marked===line.children[1]));
+      else if (line.children[side].classList.contains('blank')) selectSide(1-side);
+    }
+    line.scrollIntoView({block:'center'});
+    status.textContent=(position+1)+' / '+targets.length;
+  }
+  function render() {
+    const q=input.value.trim().toLowerCase();
+    targets=[];position=-1;
+    toggle.textContent=all?'仅看改动':'显示全文';toggle.disabled=!!q;
+    const fragment=document.createDocumentFragment();
+    for (const [op,x,y,u,v] of blocks) {
+      const changed=op!=='equal', len=Math.max(y-x,v-u);
+      const first=x>0?3:0, last=y<a.length?3:0;
+      for (let n=0;n<len;n++) {
+        if (!all&&!q&&!changed&&len>first+last&&n===first) {
+          add(fragment,'div','⋯  省略 '+(len-first-last)+' 行相同内容','gap');n=len-last-1;continue;
+        }
+        const r=row(fragment, x+n<y?x+n:null, u+n<v?u+n:null,changed?'old':'',changed?'new':'',q);
+        if (q ? r.querySelector('mark') : changed&&n===0) targets.push(r);
+      }
+    }
+    code.replaceChildren(fragment);code.scrollTop=0;
+    prev.disabled=next.disabled=!targets.length;
+    status.textContent=q?targets.length+' 行匹配':'';
+  }
+  input.oninput=render;
+  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();move(e.shiftKey?-1:1);}};
+  render();
+}
+function openView(){
+  const [index,flag,requested]=location.hash.slice(1).split('-');
+  const i=/^\d+$/.test(index)&&views[Number(index)] ? Number(index) : 0;
+  current=views[i];menu.value=i;
+  document.querySelectorAll('nav a').forEach((link,j)=>{if(i===j)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
+  tools.replaceChildren();side=0;
+  $('.bar').hidden=!!current.index;code.className='';code.setAttribute('aria-label','并排源码');
+  if(current.index==='browser')fileView(Number(flag),Number(requested));
+  else if(current.index)overviewView(current.index);
+  else if(current.steps)guideView(i,Number(flag));
+  else {
+    leftKey=current.a;rightKey=current.b;a=lines(files[leftKey]);b=lines(files[rightKey]);
+    renderHeading();
+    if (current.blocks) diffView(flag==='all');else if(current.second) wordView();else cacheView();
+  }
+  code.scrollLeft=0;
+}
+window.addEventListener('hashchange',openView);
+openView();
+</script>
+</html>

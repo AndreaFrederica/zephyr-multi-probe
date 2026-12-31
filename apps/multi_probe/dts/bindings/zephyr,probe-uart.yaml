@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+description: An independent target serial port shared by optional CDC and TCP front ends.
+compatible: "zephyr,probe-uart"
+include: base.yaml
+properties:
+  uart:
+    type: phandle
+    required: true
+    description: Physical UART with interrupt support, separate from the console.
+  cdc:
+    type: phandle
+    description: A zephyr,cdc-acm-uart instance under the device controller.
+  tcp-port:
+    type: int
+    default: 0
+    description: Raw TCP port, zero disables the listener.

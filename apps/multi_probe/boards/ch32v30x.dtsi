@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/pinctrl/ch32v20x_30x-pinctrl.h>
+
+/* USART2 needs a 16-bit BRR even at the lowest LinkE rate (1200). */
+&rcc {
+	apb1-prescaler = <2>;
+};
+
+/ {
+	probe: debug-probe {
+		compatible = "zephyr,multi-probe";
+		target_a: target-a {
+			clk-gpios = <&gpioa 1 GPIO_ACTIVE_HIGH>;
+			dio-gpios = <&gpioa 0 GPIO_ACTIVE_HIGH>;
+			reset-gpios = <&gpioa 4 GPIO_ACTIVE_LOW>;
+			tdi-gpios = <&gpioa 7 GPIO_ACTIVE_HIGH>;
+			tdo-gpios = <&gpioa 6 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&pinctrl {
+	probe_usart2: probe-usart2 {
+		group1 {
+			pinmux = <USART2_TX_PA2_0>;
+			output-high;
+			drive-push-pull;
+			slew-rate = "max-speed-10mhz";
+		};
+		group2 {
+			pinmux = <USART2_RX_PA3_0>;
+			bias-pull-up;
+		};
+	};
+};
+
+probe_uart: &usart2 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&probe_usart2>;
+	pinctrl-names = "default";
+};
+
+#include "one_cdc.dtsi"

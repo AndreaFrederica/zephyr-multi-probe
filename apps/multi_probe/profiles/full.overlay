@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+&zephyr_udc0 {
+	probe_console: probe-console {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Multi-Probe Console";
+		rx-fifo-size = <512>;
+		tx-fifo-size = <512>;
+	};
+};
+
+/ {
+	probe_hid: probe-control {
+		compatible = "zephyr,hid-device";
+		label = "Multi-Probe Control";
+		protocol-code = "none";
+		in-report-size = <16>;
+		in-polling-period-us = <10000>;
+	};
+};

@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+description: |
+  Independent two-wire or four-wire target ports, numbered in child order.
+  SWDIO and SWCLK are shared with TMS and TCK. Unused outputs are released.
+compatible: "zephyr,multi-probe"
+include: base.yaml
+properties:
+  host-uart:
+    type: phandle
+    description: Optional dedicated host UART for boards without USB or networking.
+  led-gpios:
+    type: phandle-array
+    description: Optional activity LED, active while a target port is owned.
+child-binding:
+  description: A target connector, with optional level shifter and reset signals.
+  properties:
+    clk-gpios:
+      type: phandle-array
+      required: true
+      description: SWCLK or TCK, active high.
+    dio-gpios:
+      type: phandle-array
+      required: true
+      description: Bidirectional SWDIO or output TMS, active high.
+    tdi-gpios:
+      type: phandle-array
+      description: Optional JTAG data output. Supply together with tdo-gpios.
+    tdo-gpios:
+      type: phandle-array
+      description: Optional JTAG data input. Supply together with tdi-gpios.
+    reset-gpios:
+      type: phandle-array
+      description: Active-low nRESET. Only driven low, otherwise high impedance.
+    trst-gpios:
+      type: phandle-array
+      description: Active-low nTRST, with an external pull-up like nRESET.
+    oe-gpios:
+      type: phandle-array
+      description: Optional active enable of the debug level shifters.
+    dir-gpios:
+      type: phandle-array
+      description: SWDIO translator direction, logically active towards the target.
+    vref-good-gpios:
+      type: phandle-array
+      description: |
+        Target reference voltage is in the externally qualified safe range.
+        Requires oe-gpios. Gate OE in hardware too for immediate shutdown.

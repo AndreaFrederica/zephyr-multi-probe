@@ -1,0 +1,325 @@
+# SPDX-License-Identifier: Apache-2.0
+mainmenu "Multi-protocol debug probe"
+
+menu "Probe"
+
+config PROBE_GPIO_READBACK
+	bool "Keep input buffers enabled on driven debug pins"
+	default y if DT_HAS_NORDIC_NRF_GPIO_ENABLED || DT_HAS_RASPBERRYPI_PICO_GPIO_ENABLED
+	help
+	  DAP_SWJ_Pins reads the physical clock, data and reset lines. Enable
+	  this when the GPIO controller disconnects input on output-only pins
+	  and supports simultaneous GPIO_INPUT and GPIO_OUTPUT. WCH reads the
+	  input data register in push-pull mode without this extra flag.
+
+config PROBE_CLOCK_HZ
+	int "Initial SWD and JTAG clock ceiling in Hz"
+	range 1000 10000000
+	default 500000
+	help
+	  GPIO calls, the hardware cycle counter and scheduling add to the
+	  programmed period. Measure actual speed on the chosen board.
+
+config PROBE_USB
+	bool "USB device transport"
+	depends on $(dt_nodelabel_enabled,zephyr_udc0)
+	default y
+	select USB_DEVICE_STACK_NEXT
+
+if PROBE_USB
+choice PROBE_PERSONALITY
+	prompt "USB debug interface"
+	default PROBE_USB_DAP
+
+config PROBE_USB_DAP
+	bool "CMSIS-DAP v2 bulk (SWD and optional JTAG)"
+
+config PROBE_USB_WCH
+	bool "WCH-Link compatible (CH32V2xx/3xx two-wire RVSWD)"
+	help
+	  One WCH command/data interface, using the hybridlink protocol code.
+	  Use only on hardware where you may use the configured USB IDs.
+endchoice
+
+config PROBE_MANAGEMENT
+	bool "OpenOCD, WCH, a management CDC port and HID on one USB device"
+	depends on PROBE_USB_DAP && (PROBE_CDC || !DT_HAS_ZEPHYR_PROBE_UART_ENABLED)
+	depends on DT_HAS_ZEPHYR_HID_DEVICE_ENABLED && $(dt_nodelabel_enabled,probe_console)
+	select SERIAL
+	select UART_LINE_CTRL
+	select USBD_HID_SUPPORT
+	select PROBE_RVSWD_DTM
+	help
+	  Add profiles/full.overlay to a board with zero or one target UART. EP1 is
+	  shared by CMSIS-DAP and WCH commands, EP2 carries WCH data. Both
+	  management interfaces stay enumerated during protocol selection.
+	  Without a target UART only the management CDC is registered and a
+	  different PID prevents host tools from confusing the two layouts.
+
+config PROBE_LINK_IDENTITIES
+	bool "Allow switching to WCH-LinkRV and LinkDAP USB identities"
+	depends on PROBE_MANAGEMENT && PROBE_CDC
+	default y
+	help
+	  Permit an explicit usb wch-native or usb linkdap command on a full
+	  image. Only select these modes on hardware authorized to use the WCH
+	  IDs. A target UART is required so MI_01 is never the management port.
+
+config PROBE_LINK_BOOT_RV
+	bool "Start in WCH-LinkRV compatibility mode"
+	depends on PROBE_LINK_IDENTITIES
+	help
+	  Use only on authorized WCH hardware. The USB identity may still be
+	  changed via the management port without modifying nonvolatile storage.
+
+config PROBE_FTDI
+	bool "Switchable Vivado FT2232H JTAG and UART"
+	depends on PROBE_LINK_IDENTITIES && !PROBE_TCP
+	default y if !PROBE_LINK_BOOT_RV
+	help
+	  Add the vivado USB identity to the existing full application. It uses
+	  the board's JTAG pins and existing target UART backend. Requires
+	  a compatible endpoint layout and all four JTAG signals at runtime.
+	  The default identity is unchanged. Select this compatibility profile
+	  only where use of the USB identifiers is authorized.
+
+config PROBE_FTDI_WCH_GPIO
+	bool "Use CH32V30x atomic GPIO writes for MPSSE clocks"
+	depends on PROBE_FTDI && GPIO_WCH_GPIO && (SOC_CH32V303 || SOC_CH32V305 || SOC_CH32V307)
+	default y if BOARD_WCH_LINKE || BOARD_CH32V303VCT6_EVT || BOARD_CH32V307V_EVT_R1
+	help
+	  Fast path for one four-wire target on on-chip GPIO. Clock and data
+	  pins come from the overlay. Other layouts use the generic GPIO path.
+
+config PROBE_LINKE_RESTORE
+	bool "Restore a complete stock WCH-LinkE image over a local HID connection"
+	depends on BOARD_WCH_LINKE && PROBE_LINK_IDENTITIES && XIP
+	depends on FLASH_LOAD_OFFSET = 0 && !PROBE_WCH_SWIO
+	default y
+	help
+	  Include the RAM-based USB recovery program in standard LinkE full
+	  and native images. Enter from maintenance with S1 held. Does not
+	  depend on a vendor bootloader and never programs an external target.
+
+config PROBE_LINK_POWER
+	bool "Accept explicit LinkE target power commands in the WCH identities"
+	depends on PROBE_LINK_IDENTITIES && (BOARD_WCH_LINKE || PROBE_TEST_LINK_USB)
+	help
+	  For WCH-LinkE R0-1v3 with separately switched 3V3 and 5V outputs.
+	  Keep the two supply pins isolated from external sources. There is no
+	  voltage sensor on the board. Both switches start off. The virtual
+	  USB test uses a two-bit model in place of the board GPIOs.
+
+config PROBE_USB_TARGET
+	int "Zero-based target port for USB"
+	range 0 15
+	default 0
+
+config PROBE_VID
+	hex "USB vendor ID (development only)"
+	range 0x1 0xffff
+	default 0x1a86 if PROBE_USB_WCH
+	default 0x2fe3
+
+config PROBE_PID
+	hex "USB product ID (development only)"
+	default 0x0207 if PROBE_MANAGEMENT && !PROBE_CDC
+	default 0x0206 if PROBE_MANAGEMENT
+	range 0x1 0xffff
+	default 0x8010 if PROBE_USB_WCH
+	default 0x0204
+
+config PROBE_CDC
+	bool "Expose configured CDC ACM serial bridges"
+	depends on DT_HAS_ZEPHYR_CDC_ACM_UART_ENABLED && DT_HAS_ZEPHYR_PROBE_UART_ENABLED
+	default y
+	select UART_LINE_CTRL
+	select UART_USE_RUNTIME_CONFIGURE
+endif
+
+config PROBE_SERIAL_NUMBER
+	string "Fallback serial number when no hardware ID is available"
+	default "MP0000000001"
+
+config PROBE_TCP
+	bool "TCP transports (isolated, trusted networks only)"
+	depends on NET_SOCKETS && NET_IPV4
+	help
+	  Offers XVC, OpenOCD remote_bitbang, CMSIS-DAP TCP and optional
+	  raw UART connections. There is no authentication or encryption.
+
+if PROBE_TCP
+config PROBE_BIND_ADDR
+	string "IPv4 listen address"
+	default "127.0.0.1" if BOARD_NATIVE_SIM
+	default "0.0.0.0"
+
+config PROBE_XVC_PORT
+	int "First XVC port (0 to disable)"
+	range 0 65520
+	default 2542
+
+config PROBE_RBB_PORT
+	int "First OpenOCD remote_bitbang port (0 to disable)"
+	range 0 65520
+	default 9824
+
+config PROBE_DAP_PORT
+	int "First CMSIS-DAP TCP port (0 to disable)"
+	range 0 65520
+	default 4441
+
+config PROBE_TCP_BUFFER
+	int "Maximum XVC vector bytes per direction and DAP packet size"
+	range 64 1024
+	default 512
+
+config PROBE_TCP_IDLE_MS
+	int "Close inactive debug connections and release pins after this many ms"
+	range 1000 3600000
+	default 60000
+endif
+
+config PROBE_HOST_UART
+	bool "Host CMSIS-DAP over a dedicated UART"
+	depends on !PROBE_USB && !PROBE_TCP
+	select SERIAL
+	select UART_INTERRUPT_DRIVEN
+	select RING_BUFFER
+	select CRC
+	help
+	  For devices without native USB or networking, set host-uart on the
+	  zephyr,multi-probe node. Use tools/dap_serial.py to connect OpenOCD.
+	  Keep the serial console off this port. One active request at a time.
+
+config PROBE_DAP
+	bool
+	default y if PROBE_USB_DAP || PROBE_HOST_UART || (PROBE_TCP && PROBE_DAP_PORT != 0)
+
+config PROBE_RVSWD_DTM
+	bool "RISC-V JTAG DTM bridge to WCH two-wire RVSWD"
+	depends on PROBE_DAP
+	help
+	  Expose the downstream DMI through a virtual 5-bit RISC-V JTAG TAP
+	  for upstream OpenOCD. Physical JTAG is unchanged until requested.
+
+config PROBE_JTAG_DP
+	bool "CMSIS-DAP ADIv5 JTAG-DP transfers"
+	depends on PROBE_DAP
+	default y if PROBE_MANAGEMENT
+	help
+	  Add direct Transfer, TransferBlock and WriteABORT support for ARM
+	  debug ports on JTAG. Raw JTAG scans remain available independently.
+
+config PROBE_WCH_ENGINE
+	bool
+	default y if PROBE_USB_WCH || PROBE_MANAGEMENT
+
+config PROBE_WCH_SWIO
+	bool "Experimental CH32V003 single-wire and selectable two-wire WCH transport"
+	depends on PROBE_WCH_ENGINE && PROBE_LINK_IDENTITIES
+	depends on (SOC_SERIES_QINGKE_V4F && CH32V00X_SYSTICK) || PROBE_TEST_LINK_USB
+	help
+	  Start in single-wire mode. Select wire swio or wire rvswd over
+	  management CDC or HID while idle. No automatic fallback clocks.
+	  SWIO requires a direct GPIOA connection, an external pull-up to
+	  the target I/O supply and a 144 MHz probe. CLK stays parked in SWIO.
+	  Ordinary ARM SWD and physical JTAG continue to use their usual pins.
+
+config PROBE_UART
+	bool
+	default y if DT_HAS_ZEPHYR_PROBE_UART_ENABLED && (PROBE_CDC || PROBE_TCP)
+	select SERIAL
+	select UART_INTERRUPT_DRIVEN
+	select RING_BUFFER
+
+config PROBE_WCH_DMA
+	bool "WCH USART2 circular RX DMA and block TX DMA"
+	depends on PROBE_CDC && !PROBE_TCP && BOARD_CH32V303VCT6_EVT
+	depends on DT_HAS_WCH_WCH_DMA_ENABLED && DT_HAS_WCH_USART_ENABLED
+	default y if $(dt_nodelabel_enabled,probe_uart)
+	select DMA
+	help
+	  Specialized path for one USART2 bridge, matching the V303 EVT wiring.
+	  Disable when changing UART or adding serial ports. Other targets use
+	  the Zephyr interrupt-driven UART API without WCH headers.
+
+config PROBE_UART_BUFFER
+	int "Per-direction UART ring size in bytes"
+	depends on PROBE_UART && !PROBE_WCH_DMA
+	range 64 8192
+	default 512 if PROBE_MANAGEMENT
+	default 1024
+
+config PROBE_USB_TEST
+	bool "Run the native_sim virtual USB host tests"
+	depends on BOARD_NATIVE_SIM && PROBE_USB && DT_HAS_ZEPHYR_UHC_VIRTUAL_ENABLED
+	select USB_HOST_STACK
+
+config PROBE_TEST_LINK_USB
+	bool "Expose the virtual WCH USB host to local interoperability tests"
+	depends on PROBE_USB_TEST && PROBE_LINK_IDENTITIES && !PROBE_TEST_RV_DTM
+	depends on NET_SOCKETS && !PROBE_TCP
+	help
+	  Test only, using a simulated target and loopback sockets. Never
+	  compiled into MCU images. Runs after the USB identity tests.
+
+config PROBE_TEST_FTDI_USB
+	bool "Run the OpenOCD FTDI interoperability fixture"
+	depends on PROBE_USB_TEST && PROBE_FTDI && NET_SOCKETS
+	depends on !PROBE_TEST_RV_DTM && !PROBE_TEST_LINK_USB
+	help
+	  Native simulator only. Use tests/ftdi_openocd.py to connect the
+	  FTDI driver to the Zephyr virtual USB host and a Xilinx TAP model.
+
+config PROBE_TEST_TARGETS
+	bool "Wire test-only SWD and JTAG devices to native_sim GPIOs"
+	depends on BOARD_NATIVE_SIM && GPIO_EMUL
+	help
+	  A small ADIv5 register model on port A and an IEEE 1149.1 TAP on
+	  port B. Only for the host integration tests. Disabled by default.
+
+config PROBE_TEST_RV_DTM
+	bool "Attach a test-only RISC-V target to the native_sim pins"
+	depends on BOARD_NATIVE_SIM && GPIO_EMUL && PROBE_RVSWD_DTM && !PROBE_TEST_TARGETS
+	depends on !PROBE_USB_TEST || (PROBE_MANAGEMENT && NET_SOCKETS && !PROBE_TCP)
+
+endmenu
+
+# Defaults are overridable without duplicating prj.conf for each board.
+config ZVFS_POLL_MAX
+	default 16 if PROBE_TCP
+
+config USBD_CDC_ACM_CLASS
+	default y if PROBE_CDC || PROBE_MANAGEMENT
+	default n
+
+config CDC_ACM_SERIAL_INITIALIZE_AT_BOOT
+	default n
+
+config USBD_CDC_ACM_WORKQUEUE
+	default y if PROBE_CDC || PROBE_MANAGEMENT
+
+config USBD_CDC_ACM_STACK_SIZE
+	default 1536
+
+config USBD_THREAD_STACK_SIZE
+	default 1536
+
+config UDC_BUF_COUNT
+	default 16
+
+config UDC_BUF_POOL_SIZE
+	default 4096 if USBD_MAX_SPEED_HIGH
+	default 2048
+
+# The local WCH UDC drivers process setup events in their own threads.
+config UDC_WCH_USBFS_STACK_SIZE
+	int
+	default 1024 if UDC_WCH_USBFS
+
+config UDC_WCH_USBHS_STACK_SIZE
+	int
+	default 1024 if UDC_WCH_USBHS
+
+source "Kconfig.zephyr"

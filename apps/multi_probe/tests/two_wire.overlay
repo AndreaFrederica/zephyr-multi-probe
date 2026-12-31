@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* A single SWD-only target. No indicator, reset, JTAG, serial or level shifter. */
+/delete-node/ &target_b;
+/delete-node/ &serial_a;
+/delete-node/ &probe_cdc;
+
+&probe {
+	/delete-property/ led-gpios;
+};
+
+&target_a {
+	/delete-property/ reset-gpios;
+	/delete-property/ tdi-gpios;
+	/delete-property/ tdo-gpios;
+};

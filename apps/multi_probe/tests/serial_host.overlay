@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+&probe {
+	host-uart = <&uart1>;
+};
+
+&serial_a {
+	status = "disabled";
+};

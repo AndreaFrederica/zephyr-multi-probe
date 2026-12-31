@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* PA11/12 are USBFS. PA13/14 remain the probe's own programming interface. */
+#include "ch32v30x.dtsi"
+
+/* WCH DMA indices are zero-based (USART2 RX = CH6, TX = CH7). */
+&usart2 {
+	dmas = <&dma1 5>, <&dma1 6>;
+	dma-names = "rx", "tx";
+};
+
+&dma1 {
+	status = "okay";
+};
+
+&dma2 {
+	status = "disabled";
+};

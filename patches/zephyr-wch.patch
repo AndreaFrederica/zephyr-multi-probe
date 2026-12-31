@@ -1,0 +1,3576 @@
+diff --git a/boards/wch/ch32v303vct6_evt/ch32v303vct6_evt.dts b/boards/wch/ch32v303vct6_evt/ch32v303vct6_evt.dts
+index 37e3a893e9401f87f80eae232578fa3d4a83928b..5d2a3741dd14403709c5af26f8ee375539346f17 100644
+--- a/boards/wch/ch32v303vct6_evt/ch32v303vct6_evt.dts
++++ b/boards/wch/ch32v303vct6_evt/ch32v303vct6_evt.dts
+@@ -23,7 +23,7 @@
+ };
+ 
+ &clk_hse {
+-	clock-frequency = <DT_FREQ_M(32)>;
++	clock-frequency = <DT_FREQ_M(8)>;
+ 	status = "okay";
+ };
+ 
+@@ -50,3 +50,8 @@
+ 	pinctrl-0 = <&usart1_default>;
+ 	pinctrl-names = "default";
+ };
++
++/* USBFS 12 Mbit/s device controller. */
++zephyr_udc0: &usbfs {
++	status = "okay";
++};
+diff --git a/boards/wch/ch32v307v_evt_r1/ch32v307v_evt_r1_common.dtsi b/boards/wch/ch32v307v_evt_r1/ch32v307v_evt_r1_common.dtsi
+index 89d784361216bd8f818b76d2e51757cb9b85bbde..afe4cc74082a9ca3cd494abbab650010872145b5 100644
+--- a/boards/wch/ch32v307v_evt_r1/ch32v307v_evt_r1_common.dtsi
++++ b/boards/wch/ch32v307v_evt_r1/ch32v307v_evt_r1_common.dtsi
+@@ -117,3 +117,8 @@
+ 		reg = <0x00>;
+ 	};
+ };
++
++/* USBHS 480 Mbit/s device controller (CH32V305/CH32V307 only). */
++zephyr_udc0: &usbhs {
++	status = "okay";
++};
+diff --git a/drivers/clock_control/clock_control_wch_rcc.c b/drivers/clock_control/clock_control_wch_rcc.c
+index 03f15aca2f7ca72e140d70fedad667b7e193d72a..d67313d2924ee76ff2e15271f8f8e7a8df29c113 100644
+--- a/drivers/clock_control/clock_control_wch_rcc.c
++++ b/drivers/clock_control/clock_control_wch_rcc.c
+@@ -16,6 +16,11 @@
+ 
+ #include <hal_ch32fun.h>
+ 
++#if DT_INST_NODE_HAS_PROP(0, apb1_prescaler)
++#include <zephyr/dt-bindings/clock/ch32v20x_30x-clocks.h>
++#define WCH_RCC_PPRE1_BITS UTIL_CAT(RCC_PPRE1_DIV, DT_INST_PROP(0, apb1_prescaler))
++#endif
++
+ #define WCH_RCC_CLOCK_ID_OFFSET(id) (((id) >> 5) & 0xFF)
+ #define WCH_RCC_CLOCK_ID_BIT(id)    ((id) & 0x1F)
+ #define WCH_RCC_PLLMUL_VAL(mul)     (((mul) << 0x12) & RCC_PLLMULL)
+@@ -36,7 +41,7 @@
+ #endif
+ 
+ #if defined(CONFIG_DT_HAS_WCH_CH32V20X_30X_PLL_CLOCK_ENABLED)
+-#if defined(CONFIG_SOC_CH32V307)
++#if defined(CONFIG_SOC_CH32V305) || defined(CONFIG_SOC_CH32V307)
+ /* TODO: Entry 13 is 6.5x (fractional multiple currently unsupported without
+  * changes to RCC config datatype)
+  */
+@@ -83,10 +88,15 @@ static int clock_control_wch_rcc_get_rate(const struct device *dev, clock_contro
+ 		ahbclk /= ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) >> 4) + 1;
+ 	}
+ 
+-	/* The datasheet says that AHB == APB1 == APB2, but the registers imply that APB1 and APB2
+-	 * can be divided from the AHB clock. Assume that the clock tree diagram is correct and
+-	 * always return AHB.
++	/* The clock ID encodes the enable register. PPRE1 only affects peripherals
++	 * on APB1, e.g. USART2/3. USART1, GPIO, DMA and USB keep their own clocks.
+ 	 */
++#if DT_INST_NODE_HAS_PROP(0, apb1_prescaler)
++	if (WCH_RCC_CLOCK_ID_OFFSET((uintptr_t)sys) == CH32V20X_V30X_APB1_PCENR_OFFSET) {
++		*rate = ahbclk / DT_INST_PROP(0, apb1_prescaler);
++		return 0;
++	}
++#endif
+ 	*rate = ahbclk;
+ 	return 0;
+ }
+@@ -126,6 +136,11 @@ static int clock_control_wch_rcc_init(const struct device *dev)
+ {
+ 	clock_control_wch_rcc_setup_flash();
+ 
++#if DT_INST_NODE_HAS_PROP(0, apb1_prescaler)
++	/* Select the low-speed peripheral clock before switching to the PLL. */
++	RCC->CFGR0 = (RCC->CFGR0 & ~RCC_PPRE1) | WCH_RCC_PPRE1_BITS;
++#endif
++
+ 	if (IS_ENABLED(CONFIG_DT_HAS_WCH_CH32V00X_PLL_CLOCK_ENABLED) ||
+ 	    IS_ENABLED(CONFIG_DT_HAS_WCH_CH32V20X_30X_PLL_CLOCK_ENABLED)) {
+ 		/* Disable the PLL before potentially changing the input clocks. */
+@@ -193,7 +208,7 @@ static int clock_control_wch_rcc_init(const struct device *dev)
+ 
+ 	/* Clear the interrupt flags. */
+ 	RCC->INTR = RCC_CSSC | RCC_PLLRDYC | RCC_HSERDYC | RCC_LSIRDYC;
+-	/* HCLK = SYSCLK = APB1 */
++	/* HCLK = SYSCLK */
+ 	RCC->CFGR0 = (RCC->CFGR0 & ~RCC_HPRE) | RCC_HPRE_DIV1;
+ 
+ 	return 0;
+diff --git a/drivers/dma/dma_wch.c b/drivers/dma/dma_wch.c
+index 68f9719413073282c0bf198458e9a26ebac6bbbc..15ef417b396802fc8f62adc9de0d658c0400d236 100644
+--- a/drivers/dma/dma_wch.c
++++ b/drivers/dma/dma_wch.c
+@@ -413,10 +413,10 @@ static void dma_wch_handle_callback(const struct device *dev, uint32_t ch, uint8
+ 		return;
+ 	}
+ 
+-	if (ip & DMA_TCIF1) {
+-		cb_func(dev, cb_data, ch, DMA_STATUS_COMPLETE);
+-	} else if (ip & DMA_TEIF1) {
++	if (ip & DMA_TEIF1) {
+ 		cb_func(dev, cb_data, ch, -EIO);
++	} else if (ip & DMA_TCIF1) {
++		cb_func(dev, cb_data, ch, DMA_STATUS_COMPLETE);
+ 	} else if (ip & DMA_HTIF1) {
+ 		cb_func(dev, cb_data, ch, DMA_STATUS_BLOCK);
+ 	}
+@@ -429,7 +429,10 @@ static void dma_wch_isr(const struct device *dev, uint32_t chan)
+ 	uint32_t intfr = regs->base.INTFR;
+ 
+ 	intfr &= (DMA_WCH_AIF << DMA_WCH_IF_OFF(chan));
+-	if (intfr & DMA_TCIF1 << DMA_WCH_IF_OFF(chan)) {
++	/* A circular transfer reloads itself; leave it running at TC. */
++	if ((intfr & (DMA_TEIF1 << DMA_WCH_IF_OFF(chan))) ||
++	    ((intfr & (DMA_TCIF1 << DMA_WCH_IF_OFF(chan))) &&
++	     !(regs->channels[chan].CFGR & DMA_CFGR1_CIRC))) {
+ 		regs->channels[chan].CFGR &= ~DMA_CFGR1_EN;
+ 	}
+ 	regs->base.INTFCR = intfr;
+diff --git a/drivers/serial/uart_wch_usart.c b/drivers/serial/uart_wch_usart.c
+index e7270d7de73a1dde405c1738ca330b54b1c2683c..34c91394cc5e2bb59dac5f643d2d52100d1f689c 100644
+--- a/drivers/serial/uart_wch_usart.c
++++ b/drivers/serial/uart_wch_usart.c
+@@ -27,6 +27,7 @@ struct usart_wch_config {
+ };
+ 
+ struct usart_wch_data {
++	struct uart_config cfg;
+ 	uart_irq_callback_user_data_t cb;
+ 	void *user_data;
+ };
+@@ -34,6 +35,7 @@ struct usart_wch_data {
+ static int usart_wch_init(const struct device *dev)
+ {
+ 	const struct usart_wch_config *config = dev->config;
++	struct usart_wch_data *data = dev->data;
+ 	USART_TypeDef *regs = config->regs;
+ 	uint32_t ctlr1 = USART_CTLR1_TE | USART_CTLR1_RE | USART_CTLR1_UE;
+ 	uint32_t clock_rate;
+@@ -67,6 +69,13 @@ static int usart_wch_init(const struct device *dev)
+ 	regs->CTLR2 = 0;
+ 	regs->CTLR3 = 0;
+ 
++	/* Remember the line settings programmed above. */
++	data->cfg.baudrate = config->current_speed;
++	data->cfg.parity = config->parity;
++	data->cfg.stop_bits = UART_CFG_STOP_BITS_1;
++	data->cfg.data_bits = UART_CFG_DATA_BITS_8;
++	data->cfg.flow_ctrl = UART_CFG_FLOW_CTRL_NONE;
++
+ 	err = pinctrl_apply_state(config->pin_cfg, PINCTRL_STATE_DEFAULT);
+ 	if (err != 0) {
+ 		return err;
+@@ -281,10 +290,93 @@ static void usart_wch_irq_callback_set(const struct device *dev, uart_irq_callba
+ }
+ #endif /*CONFIG_UART_INTERRUPT_DRIVEN*/
+ 
++static int usart_wch_config_get(const struct device *dev, struct uart_config *cfg)
++{
++	struct usart_wch_data *data = dev->data;
++
++	*cfg = data->cfg;
++
++	return 0;
++}
++
++static int usart_wch_configure(const struct device *dev, const struct uart_config *cfg)
++{
++	const struct usart_wch_config *config = dev->config;
++	struct usart_wch_data *data = dev->data;
++	USART_TypeDef *regs = config->regs;
++	clock_control_subsys_t clock_sys = (clock_control_subsys_t *)(uintptr_t)config->clock_id;
++	uint32_t ctlr1;
++	uint32_t ctlr2;
++	uint32_t clock_rate;
++	uint32_t divn;
++	int err;
++
++	if (cfg->flow_ctrl != UART_CFG_FLOW_CTRL_NONE ||
++	    cfg->data_bits != UART_CFG_DATA_BITS_8) {
++		return -ENOTSUP;
++	}
++
++	if (cfg->baudrate == 0U) {
++		return -EINVAL;
++	}
++
++	ctlr1 = (regs->CTLR1 & ~(USART_CTLR1_PCE | USART_CTLR1_PS | USART_CTLR1_M)) | USART_CTLR1_TE |
++		USART_CTLR1_RE | USART_CTLR1_UE;
++
++	switch (cfg->parity) {
++	case UART_CFG_PARITY_NONE:
++		break;
++	case UART_CFG_PARITY_ODD:
++		ctlr1 |= USART_CTLR1_PCE | USART_CTLR1_PS | USART_CTLR1_M;
++		break;
++	case UART_CFG_PARITY_EVEN:
++		ctlr1 |= USART_CTLR1_PCE | USART_CTLR1_M;
++		break;
++	default:
++		return -ENOTSUP;
++	}
++
++	ctlr2 = regs->CTLR2 & ~USART_CTLR2_STOP;
++
++	switch (cfg->stop_bits) {
++	case UART_CFG_STOP_BITS_1:
++		break;
++	case UART_CFG_STOP_BITS_2:
++		ctlr2 |= USART_CTLR2_STOP_1;
++		break;
++	default:
++		return -ENOTSUP;
++	}
++
++	err = clock_control_get_rate(config->clock_dev, clock_sys, &clock_rate);
++	if (err != 0) {
++		return err;
++	}
++
++	/* BRR is 16 bits; oversampling requires at least 16 clocks per bit. */
++	if (cfg->baudrate > clock_rate / 16U) {
++		return -EINVAL;
++	}
++	divn = (clock_rate + cfg->baudrate / 2U) / cfg->baudrate;
++	if (divn < 16U || divn > UINT16_MAX) {
++		return -EINVAL;
++	}
++
++	regs->BRR = divn;
++	regs->CTLR2 = ctlr2;
++	regs->CTLR1 = ctlr1;
++
++	data->cfg = *cfg;
++
++	return 0;
++}
++
+ static DEVICE_API(uart, usart_wch_driver_api) = {
+ 	.poll_in = usart_wch_poll_in,
+ 	.poll_out = usart_wch_poll_out,
+ 	.err_check = usart_wch_err_check,
++	.configure = usart_wch_configure,
++	.config_get = usart_wch_config_get,
+ #ifdef CONFIG_UART_INTERRUPT_DRIVEN
+ 	.fifo_fill = usart_wch_fifo_fill,
+ 	.fifo_read = usart_wch_fifo_read,
+diff --git a/drivers/usb/udc/CMakeLists.txt b/drivers/usb/udc/CMakeLists.txt
+index b9282e0ecc952e6b7e48d50a0048293bdb8e33eb..fce97e25d0625b3796375228c929177f6bb2e14d 100644
+--- a/drivers/usb/udc/CMakeLists.txt
++++ b/drivers/usb/udc/CMakeLists.txt
+@@ -26,3 +26,5 @@ zephyr_library_sources_ifdef(CONFIG_UDC_SAM_UDP udc_sam_udp.c)
+ zephyr_library_sources_ifdef(CONFIG_UDC_SAM_USBC udc_sam_usbc.c)
+ zephyr_library_sources_ifdef(CONFIG_UDC_SAM_USBHS udc_sam_usbhs.c)
+ zephyr_library_sources_ifdef(CONFIG_UDC_BFLB_V1 udc_bflb_v1.c)
++zephyr_library_sources_ifdef(CONFIG_UDC_WCH_USBHS udc_wch_usbhs.c)
++zephyr_library_sources_ifdef(CONFIG_UDC_WCH_USBFS udc_wch_usbfs.c)
+diff --git a/drivers/usb/udc/Kconfig b/drivers/usb/udc/Kconfig
+index 093c4e49b90be66527bd83e06a6eb9e3dbfb50e4..ef287bed64c5dcde45444a6e907128f361298a27 100644
+--- a/drivers/usb/udc/Kconfig
++++ b/drivers/usb/udc/Kconfig
+@@ -88,5 +88,7 @@ source "drivers/usb/udc/Kconfig.sam_udp"
+ source "drivers/usb/udc/Kconfig.sam_usbc"
+ source "drivers/usb/udc/Kconfig.sam_usbhs"
+ source "drivers/usb/udc/Kconfig.bflb_v1"
++source "drivers/usb/udc/Kconfig.wch_usbhs"
++source "drivers/usb/udc/Kconfig.wch_usbfs"
+ 
+ endif # UDC_DRIVER
+diff --git a/dts/bindings/clock/wch,rcc.yaml b/dts/bindings/clock/wch,rcc.yaml
+index 549735a91e76ba9428ce05cd1907084f91bd312f..a0bdf1ddc8814001a28583b45ec8bd824b6783e5 100644
+--- a/dts/bindings/clock/wch,rcc.yaml
++++ b/dts/bindings/clock/wch,rcc.yaml
+@@ -1,13 +1,20 @@
+ # Copyright (c) 2024 Michael Hope
+ # SPDX-License-Identifier: Apache-2.0
+ 
+-description: WCH CH32V00x Reset and Clock Control (RCC)
++description: WCH CH32V Reset and Clock Control (RCC)
+ 
+ compatible: "wch,rcc"
+ 
+ include: [clock-controller.yaml, base.yaml]
+ 
+ properties:
++  apb1-prescaler:
++    type: int
++    enum: [1, 2, 4, 8, 16]
++    description: |
++      HCLK divisor for the APB1 peripheral bus on CH32V20x/30x. If omitted,
++      the driver leaves PPRE1 at its reset setting (HCLK undivided).
++
+   "#clock-cells":
+     const: 1
+ 
+diff --git a/dts/riscv/wch/ch32v303/ch32v303.dtsi b/dts/riscv/wch/ch32v303/ch32v303.dtsi
+index 57f8249f704d1d2a01ee811b5abfcbda09230795..221a764f38044bdc1bb6acd8b1044437f029bb0c 100644
+--- a/dts/riscv/wch/ch32v303/ch32v303.dtsi
++++ b/dts/riscv/wch/ch32v303/ch32v303.dtsi
+@@ -269,6 +269,17 @@
+ 				     <101>, <102>, <103>;
+ 			dma-channels = <11>;
+ 		};
++
++		usbfs: usb@50000000 {
++			compatible = "wch,ch32-usbfs";
++			reg = <0x50000000 0x400>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_OTG_FS>;
++			interrupt-parent = <&pfic>;
++			interrupts = <83>;
++			num-bidir-endpoints = <8>;
++			maximum-speed = "full-speed";
++			status = "disabled";
++		};
+ 	};
+ };
+ 
+diff --git a/dts/riscv/wch/ch32v307/ch32v307.dtsi b/dts/riscv/wch/ch32v307/ch32v307.dtsi
+index e42579946f9fb1d95e9d74910bf0fbda6f88a493..8b19a200cb0295af33ed9bc5e4b660929951b97f 100644
+--- a/dts/riscv/wch/ch32v307/ch32v307.dtsi
++++ b/dts/riscv/wch/ch32v307/ch32v307.dtsi
+@@ -285,6 +285,17 @@
+ 			dma-channels = <11>;
+ 		};
+ 
++		usbhs: usb@40023400 {
++			compatible = "wch,ch32-usbhs";
++			reg = <0x40023400 0x400>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_USBHS>;
++			interrupt-parent = <&pfic>;
++			interrupts = <85>;
++			num-bidir-endpoints = <16>;
++			maximum-speed = "high-speed";
++			status = "disabled";
++		};
++
+ 		eth: ethernet@40028000 {
+ 			reg = <0x40028000 0x2000>;
+ 			compatible = "wch,ethernet-controller";
+diff --git a/modules/hal_wch/hal_ch32fun.h b/modules/hal_wch/hal_ch32fun.h
+index 745d481761db8c262624d61f3ff9c7010621b6a1..15b9871dbd3c766777b77b409f058af749b22ece 100644
+--- a/modules/hal_wch/hal_ch32fun.h
++++ b/modules/hal_wch/hal_ch32fun.h
+@@ -39,7 +39,7 @@
+ #define CH32V30x 1
+ #if defined(CONFIG_SOC_CH32V303)
+ #define CH32V30x_D8 1
+-#elif defined(CONFIG_SOC_CH32V307)
++#elif defined(CONFIG_SOC_CH32V305) || defined(CONFIG_SOC_CH32V307)
+ #define CH32V30x_D8C 1
+ #endif
+ #include <ch32fun.h>
+diff --git a/scripts/west_commands/runners/openocd.py b/scripts/west_commands/runners/openocd.py
+index 1f8d4ea4529b142b7842597859f0394734d8cbe3..fe48b65d667aa6eeeb35c9451ce097fd8c14ae9f 100644
+--- a/scripts/west_commands/runners/openocd.py
++++ b/scripts/west_commands/runners/openocd.py
+@@ -90,9 +90,11 @@ class OpenOcdBinaryRunner(ZephyrBinaryRunner):
+ 
+         if self.openocd_config is not None:
+             for i in self.openocd_config:
+-                if path.exists(i) and not path.samefile(path.dirname(i), support):
+-                    search_args.append('-s')
+-                    search_args.append(path.dirname(i))
++                # A board may rely entirely on an external config and have no
++                # support directory. samefile() requires both paths to exist.
++                cfg_dir = path.dirname(path.abspath(i))
++                if path.exists(i) and (not path.isdir(support) or not path.samefile(cfg_dir, support)):
++                    search_args.extend(['-s', cfg_dir])
+ 
+         if cfg.openocd_search is not None:
+             for p in cfg.openocd_search:
+diff --git a/soc/wch/ch32v/qingke_v4f/vector.S b/soc/wch/ch32v/qingke_v4f/vector.S
+index 97766e820fddf00a2389d20410845db2ec155f7a..218e0ff0155efff5cbb39669ead77cba9937c6e4 100644
+--- a/soc/wch/ch32v/qingke_v4f/vector.S
++++ b/soc/wch/ch32v/qingke_v4f/vector.S
+@@ -18,15 +18,49 @@ GTEXT(__initialize)
+ 
+ SECTION_FUNC(vectors, ivt)
+ 	.option norvc
++#if defined(CONFIG_XIP) && CONFIG_FLASH_LOAD_OFFSET
++	/* A chain loader may enter through the zero alias or physical Flash.
++	 * Keep the same vector offsets and switch to a physical PC first.
++	 */
++	j	.Lslot_entry
++	nop
++#elif defined(CONFIG_XIP)
+ 	/* Jump to 0x08000008, into the main flash zone where j __start is */
+ 	lui	x5, 0x8000
+ 	jr	0x8(x5)
++#else
++	/* A debugger can load an entire non-XIP image into SRAM. Keep the
++	 * same vector offsets, without branching through the flash alias.
++	 */
++	j	__start
++	nop
++#endif
+ 	j       __start
+ 	.rept   CONFIG_VECTOR_TABLE_SIZE
+ 	.word	_isr_wrapper
+ 	.endr
+ 
++#if defined(CONFIG_XIP) && CONFIG_FLASH_LOAD_OFFSET
++.Lslot_entry:
++	.option push
++	.option norelax
++	lui	t0, %hi(__start)
++	jr	%lo(__start)(t0)
++	.option pop
++#endif
++
+ SECTION_FUNC(vectors, __start)
++#if defined(CONFIG_XIP) && CONFIG_FLASH_LOAD_OFFSET
++	/* QingKe mtvec uses the zero-based Flash alias and four mode bits. */
++	li	a0, (CONFIG_FLASH_LOAD_OFFSET + 0xf)
++#elif defined(CONFIG_XIP)
+ 	li 	a0, 0xf
++#else
++	.option push
++	.option norelax
++	la	a0, ivt
++	addi	a0, a0, 0xf
++	.option pop
++#endif
+ 	csrw	mtvec, a0
+ 	j	__initialize
+diff --git a/soc/wch/ch32v/soc.yml b/soc/wch/ch32v/soc.yml
+index 47c6210926f08b1d9dec7136d95c7a4b1e55459b..cccba296a0e6c288dbb10f7d13d72a71866ae196 100644
+--- a/soc/wch/ch32v/soc.yml
++++ b/soc/wch/ch32v/soc.yml
+@@ -20,4 +20,5 @@ family:
+   - name: qingke-v4f
+     socs:
+     - name: ch32v303
++    - name: ch32v305
+     - name: ch32v307
+diff --git a/boards/wch/wch_linke/Kconfig.wch_linke b/boards/wch/wch_linke/Kconfig.wch_linke
+new file mode 100644
+--- /dev/null
++++ b/boards/wch/wch_linke/Kconfig.wch_linke
+@@ -0,0 +1,4 @@
++# SPDX-License-Identifier: Apache-2.0
++config BOARD_WCH_LINKE
++	select SOC_CH32V305
++	select HAS_FLASH_LOAD_OFFSET
+diff --git a/boards/wch/wch_linke/board.cmake b/boards/wch/wch_linke/board.cmake
+new file mode 100644
+--- /dev/null
++++ b/boards/wch/wch_linke/board.cmake
+@@ -0,0 +1,14 @@
++# SPDX-License-Identifier: Apache-2.0
++# A nonzero offset is an application behind a bootloader. Neither full-chip
++# flash runner preserves that loader. Leave flashing unconfigured for it.
++if(CONFIG_FLASH_LOAD_OFFSET GREATER 0)
++  return()
++endif()
++# Requires an external debug probe. The on-board USB is the target MCU.
++# The ELF path in Zephyr's OpenOCD runner uses load_image (RAM writes).
++# Use the WCH flash driver for a flash build. GDB still loads ELF symbols.
++board_runner_args(openocd "--file-type=bin" "--flash-address=0x08000000"
++                  "--cmd-pre-load" "linke_check_target" "--cmd-reset-halt" "halt" "--verify")
++include(${ZEPHYR_BASE}/boards/common/openocd.board.cmake)
++board_runner_args(wlink "--chip=CH32V30X")
++include(${ZEPHYR_BASE}/boards/common/wlink.board.cmake)
+diff --git a/boards/wch/wch_linke/board.yml b/boards/wch/wch_linke/board.yml
+new file mode 100644
+--- /dev/null
++++ b/boards/wch/wch_linke/board.yml
+@@ -0,0 +1,7 @@
++# SPDX-License-Identifier: Apache-2.0
++board:
++  name: wch_linke
++  full_name: WCH-LinkE R0-1v3
++  vendor: wch
++  socs:
++    - name: ch32v305
+diff --git a/boards/wch/wch_linke/support/openocd.cfg b/boards/wch/wch_linke/support/openocd.cfg
+new file mode 100644
+--- /dev/null
++++ b/boards/wch/wch_linke/support/openocd.cfg
+@@ -0,0 +1,31 @@
++# SPDX-License-Identifier: Apache-2.0
++# WCH OpenOCD with a SECOND WCH-Link in RV mode. Match the Zephyr ELF
++# physical addresses instead of the zero-based boot alias in wch-riscv.cfg.
++bindto 127.0.0.1
++telnet_port disabled
++tcl_port disabled
++adapter driver wlinke
++adapter speed 400
++transport select sdi
++wlink_set_address 0x08000000
++sdi newtap wch_riscv cpu -irlen 5 -expected-id 0x00001
++target create wch_riscv.cpu.0 wch_riscv -chain-position wch_riscv.cpu
++wch_riscv.cpu.0 configure -work-area-phys 0x20000000 -work-area-size 10000 -work-area-backup 1
++flash bank wch_riscv.flash wch_riscv 0x08000000 0 0 0 wch_riscv.cpu.0
++
++# Avoid accidentally flashing a V303 wired to the original LinkE. The
++# installer in apps/multi_probe also checks the UID and backs up the target.
++proc linke_check_target {} {
++    halt
++    if {[catch {
++        set id [lindex [read_memory 0x1ffff704 32 1] 0]
++        set obr [lindex [read_memory 0x4002201c 32 1] 0]
++        set size [expr {[lindex [read_memory 0x1ffff7e0 32 1] 0] & 0xffff}]
++        if {($id & 0xffffff0f) != 0x30520508 || ($obr & 3) != 0 || $size != 128} {
++            error "expected a writable CH32V305FBP6 with 128 KiB of flash"
++        }
++    } reason]} {
++        catch {resume}
++        error $reason
++    }
++}
+diff --git a/boards/wch/wch_linke/wch_linke.dts b/boards/wch/wch_linke/wch_linke.dts
+new file mode 100644
+--- /dev/null
++++ b/boards/wch/wch_linke/wch_linke.dts
+@@ -0,0 +1,91 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++/dts-v1/;
++
++#include <wch/ch32v305/ch32v305fb.dtsi>
++#include <zephyr/dt-bindings/gpio/gpio.h>
++#include <zephyr/dt-bindings/input/input-event-codes.h>
++#include <zephyr/dt-bindings/pinctrl/ch32v20x_30x-pinctrl.h>
++
++/ {
++	model = "WCH-LinkE R0-1v3";
++	compatible = "wch,wch-linke", "wch,ch32v305";
++
++	chosen {
++		zephyr,sram = &sram0;
++		zephyr,flash = &flash0;
++	};
++
++	aliases {
++		led0 = &blue;
++		sw0 = &iap;
++	};
++
++	leds {
++		compatible = "gpio-leds";
++		blue: led-0 {
++			gpios = <&gpioc 9 GPIO_ACTIVE_LOW>;
++			label = "Blue";
++		};
++	};
++
++	buttons {
++		compatible = "gpio-keys";
++		iap: iap-key {
++			gpios = <&gpioc 7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
++			zephyr,code = <INPUT_KEY_0>;
++		};
++	};
++};
++
++/* ModeS shares PD1 with OSC_OUT. Do not treat it as a GPIO with HSE on. */
++&clk_hse {
++	clock-frequency = <DT_FREQ_M(12)>;
++	status = "okay";
++};
++
++&pll {
++	clocks = <&clk_hse>;
++	mul = <12>;
++	status = "okay";
++};
++
++&rcc {
++	clocks = <&pll>;
++};
++
++&gpioa {
++	status = "okay";
++};
++
++&gpiob {
++	status = "okay";
++};
++
++&gpioc {
++	status = "okay";
++};
++
++&pinctrl {
++	usart3_default: usart3-default {
++		group1 {
++			pinmux = <USART3_TX_PB10_0>;
++			output-high;
++			drive-push-pull;
++			slew-rate = "max-speed-10mhz";
++		};
++		group2 {
++			pinmux = <USART3_RX_PB11_0>;
++			bias-pull-up;
++		};
++	};
++};
++
++&usart3 {
++	current-speed = <115200>;
++	pinctrl-0 = <&usart3_default>;
++	pinctrl-names = "default";
++};
++
++zephyr_udc0: &usbhs {
++	status = "okay";
++};
+diff --git a/boards/wch/wch_linke/wch_linke.yaml b/boards/wch/wch_linke/wch_linke.yaml
+new file mode 100644
+--- /dev/null
++++ b/boards/wch/wch_linke/wch_linke.yaml
+@@ -0,0 +1,13 @@
++identifier: wch_linke
++name: WCH-LinkE R0-1v3
++type: mcu
++arch: riscv
++toolchain:
++  - cross-compile
++  - zephyr
++ram: 32
++flash: 128
++supported:
++  - gpio
++  - uart
++  - usb_device
+diff --git a/boards/wch/wch_linke/wch_linke_defconfig b/boards/wch/wch_linke/wch_linke_defconfig
+new file mode 100644
+--- /dev/null
++++ b/boards/wch/wch_linke/wch_linke_defconfig
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: Apache-2.0
++CONFIG_GPIO=y
++CONFIG_SERIAL=y
++CONFIG_CONSOLE=n
++CONFIG_UART_CONSOLE=n
+diff --git a/drivers/usb/udc/Kconfig.wch_usbfs b/drivers/usb/udc/Kconfig.wch_usbfs
+new file mode 100644
+--- /dev/null
++++ b/drivers/usb/udc/Kconfig.wch_usbfs
+@@ -0,0 +1,28 @@
++# Copyright (c) 2026 Zephyr contributors
++# SPDX-License-Identifier: Apache-2.0
++
++config UDC_WCH_USBFS
++	bool "WCH CH32V30x USBFS device controller driver"
++	default y
++	depends on DT_HAS_WCH_CH32_USBFS_ENABLED
++	select EVENTS
++	help
++	  WCH CH32V303/CH32V305/CH32V307 USBFS (USB 2.0 Full-Speed, 12 Mbit/s)
++	  device controller driver.
++
++if UDC_WCH_USBFS
++
++config UDC_WCH_USBFS_STACK_SIZE
++	int "UDC controller driver internal thread stack size"
++	default 512
++	help
++	  Device controller driver internal thread stack size. The thread only
++	  handles received SETUP packets.
++
++config UDC_WCH_USBFS_THREAD_PRIORITY
++	int "UDC controller driver thread priority"
++	default 8
++	help
++	  Device controller driver thread priority.
++
++endif # UDC_WCH_USBFS
+diff --git a/drivers/usb/udc/Kconfig.wch_usbhs b/drivers/usb/udc/Kconfig.wch_usbhs
+new file mode 100644
+--- /dev/null
++++ b/drivers/usb/udc/Kconfig.wch_usbhs
+@@ -0,0 +1,29 @@
++# Copyright (c) 2026 Zephyr contributors
++# SPDX-License-Identifier: Apache-2.0
++
++config UDC_WCH_USBHS
++	bool "WCH CH32V30x USBHS device controller driver"
++	default y
++	depends on DT_HAS_WCH_CH32_USBHS_ENABLED
++	select EVENTS
++	select UDC_DRIVER_HAS_HIGH_SPEED_SUPPORT
++	help
++	  WCH CH32V305/CH32V307 USBHS (USB 2.0 High-Speed, 480 Mbit/s) device
++	  controller driver.
++
++if UDC_WCH_USBHS
++
++config UDC_WCH_USBHS_STACK_SIZE
++	int "UDC controller driver internal thread stack size"
++	default 512
++	help
++	  Device controller driver internal thread stack size. The thread only
++	  handles received SETUP packets.
++
++config UDC_WCH_USBHS_THREAD_PRIORITY
++	int "UDC controller driver thread priority"
++	default 8
++	help
++	  Device controller driver thread priority.
++
++endif # UDC_WCH_USBHS
+diff --git a/drivers/usb/udc/udc_wch_usbfs.c b/drivers/usb/udc/udc_wch_usbfs.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/usb/udc/udc_wch_usbfs.c
+@@ -0,0 +1,1244 @@
++/*
++ * Copyright (c) 2026 Zephyr contributors
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/*
++ * WCH CH32V30x USBFS (USB 2.0 Full-Speed) device controller driver.
++ *
++ * Every endpoint number has one DMA base register (UEPn_DMA) that points at a
++ * 64 byte packet area. If both directions of an endpoint are enabled the
++ * controller receives into the base address and transmits from base + 64,
++ * otherwise the enabled direction uses the base address. The driver therefore
++ * owns a 128 byte buffer per endpoint; received packets are copied into the
++ * Zephyr net_buf on the OUT interrupt and transmit packets are copied out of
++ * the net_buf when a packet is armed.
++ *
++ * Data toggles are handled in software (the controller's automatic toggle is
++ * left disabled), which keeps a retransmitted packet from being accepted with
++ * the wrong DATA0/DATA1 sequence.
++ *
++ * The 48 MHz USB clock is derived from the system PLL: SYSCLK/1 for 48 MHz,
++ * /2 for 96 MHz and /3 for 144 MHz (see RCC_CFGR0.USBPRE), matching the vendor
++ * initialization sequence.
++ *
++ * Device remote wakeup is not implemented.
++ */
++
++#define DT_DRV_COMPAT wch_ch32_usbfs
++
++#include "udc_common.h"
++
++#include <string.h>
++
++#include <hal_ch32fun.h>
++
++#include <zephyr/device.h>
++#include <zephyr/drivers/clock_control.h>
++#include <zephyr/drivers/usb/udc.h>
++#include <zephyr/irq.h>
++#include <zephyr/kernel.h>
++#include <zephyr/usb/usb_ch9.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_REGISTER(udc_wch_usbfs, CONFIG_UDC_DRIVER_LOG_LEVEL);
++
++#define WCH_USBFS_MAX_EP 8
++#define WCH_USBFS_EP0_MPS 64
++/* Packet area per endpoint: receive at +0, transmit at +64. */
++#define WCH_USBFS_EP_BUF_SIZE 128
++#define WCH_USBFS_TX_OFFSET 64
++/* Offset of UEP0_DMA in the register block. */
++#define WCH_USBFS_UEP0_DMA_OFF 0x10U
++
++/* USB prescaler field in RCC_CFGR0. */
++#define WCH_RCC_CFGR0_USBPRE_MASK 0x00c00000U
++#define WCH_RCC_USBPRE_DIV1 0x00000000U /* PLL = 48 MHz */
++#define WCH_RCC_USBPRE_DIV2 0x00400000U /* PLL = 96 MHz */
++#define WCH_RCC_USBPRE_DIV3 0x00800000U /* PLL = 144 MHz */
++
++/*
++ * Match the naturally aligned WCH USBFSD_TypeDef: RX_LEN and TX_LEN use
++ * halfword accesses; endpoint DMA addresses use word accesses.
++ */
++struct wch_usbfs_ep_ctrl {
++	uint16_t tx_len;
++	uint8_t tx_ctrl;
++	uint8_t rx_ctrl;
++};
++
++struct wch_usbfs_regs {
++	uint8_t base_ctrl;    /* 0x00 */
++	uint8_t udev_ctrl;    /* 0x01 */
++	uint8_t int_en;       /* 0x02 */
++	uint8_t dev_addr;     /* 0x03 */
++	uint8_t rsvd0;        /* 0x04 */
++	uint8_t mis_st;       /* 0x05 */
++	uint8_t int_fg;       /* 0x06 */
++	uint8_t int_st;       /* 0x07 */
++	uint16_t rx_len;      /* 0x08 */
++	uint16_t rsvd_rx;     /* 0x0a */
++	uint8_t uep4_1_mod;   /* 0x0c */
++	uint8_t uep2_3_mod;   /* 0x0d */
++	uint8_t uep5_6_mod;   /* 0x0e */
++	uint8_t uep7_mod;     /* 0x0f */
++	uint32_t uep_dma[WCH_USBFS_MAX_EP];   /* 0x10, EP0..EP7 */
++	struct wch_usbfs_ep_ctrl ep[WCH_USBFS_MAX_EP]; /* 0x30 */
++	uint32_t rsvd1;       /* 0x50 */
++	uint32_t otg_cr;      /* 0x54 */
++	uint32_t otg_sr;      /* 0x58 */
++};
++
++BUILD_ASSERT(offsetof(struct wch_usbfs_regs, rx_len) == 0x08);
++BUILD_ASSERT(offsetof(struct wch_usbfs_regs, uep_dma) == 0x10);
++BUILD_ASSERT(offsetof(struct wch_usbfs_regs, ep) == 0x30);
++BUILD_ASSERT(sizeof(struct wch_usbfs_ep_ctrl) == 4);
++
++/* R8_USB_CTRL */
++#define WCH_UC_DMA_EN    BIT(0)
++#define WCH_UC_CLR_ALL   BIT(1)
++#define WCH_UC_RESET_SIE BIT(2)
++#define WCH_UC_INT_BUSY  BIT(3)
++#define WCH_UC_DEV_PU_EN BIT(5)
++#define WCH_UC_LOW_SPEED BIT(6)
++#define WCH_UC_HOST_MODE BIT(7)
++
++/* R8_UDEV_CTRL */
++#define WCH_UD_PORT_EN BIT(0)
++#define WCH_UD_PD_DIS  BIT(7)
++
++/* R8_USB_INT_EN / R8_USB_INT_FG */
++#define WCH_UIF_BUS_RST  BIT(0)
++#define WCH_UIF_TRANSFER BIT(1)
++#define WCH_UIF_SUSPEND  BIT(2)
++#define WCH_UIF_HST_SOF  BIT(3)
++#define WCH_UIF_FIFO_OV  BIT(4)
++#define WCH_UIF_W1C_MASK GENMASK(4, 0)
++
++/* R8_USB_MIS_ST */
++#define WCH_UMS_SUSPEND BIT(2)
++
++/* R8_USB_INT_ST */
++#define WCH_UIS_TOKEN_MASK  0x30
++#define WCH_UIS_TOKEN_OUT   0x00
++#define WCH_UIS_TOKEN_SOF   0x10
++#define WCH_UIS_TOKEN_IN    0x20
++#define WCH_UIS_TOKEN_SETUP 0x30
++#define WCH_UIS_ENDP_MASK   0x0f
++#define WCH_UIS_TOG_OK      BIT(6)
++
++/* UEPn_TX_CTRL */
++#define WCH_UEP_T_TOG       BIT(2)
++#define WCH_UEP_T_AUTO_TOG  BIT(3)
++#define WCH_UEP_T_RES_MASK  0x03
++#define WCH_UEP_T_RES_ACK   0x00
++#define WCH_UEP_T_RES_NAK   0x02
++#define WCH_UEP_T_RES_STALL 0x03
++
++/* UEPn_RX_CTRL */
++#define WCH_UEP_R_TOG       BIT(2)
++#define WCH_UEP_R_AUTO_TOG  BIT(3)
++#define WCH_UEP_R_RES_MASK  0x03
++#define WCH_UEP_R_RES_ACK   0x00
++#define WCH_UEP_R_RES_NAK   0x02
++#define WCH_UEP_R_RES_STALL 0x03
++
++/* Endpoint mode enable bits: [register offset, TX enable, RX enable]. */
++struct wch_usbfs_ep_mod {
++	uint8_t reg_off;
++	uint8_t tx_en;
++	uint8_t rx_en;
++};
++
++static const struct wch_usbfs_ep_mod wch_usbfs_ep_mod[WCH_USBFS_MAX_EP] = {
++	{0x00, 0x00, 0x00}, /* EP0 is always enabled */
++	{0x0c, 0x40, 0x80}, /* EP1, UEP4_1_MOD */
++	{0x0d, 0x04, 0x08}, /* EP2, UEP2_3_MOD */
++	{0x0d, 0x40, 0x80}, /* EP3, UEP2_3_MOD */
++	{0x0c, 0x04, 0x08}, /* EP4, UEP4_1_MOD */
++	{0x0e, 0x04, 0x08}, /* EP5, UEP5_6_MOD */
++	{0x0e, 0x40, 0x80}, /* EP6, UEP5_6_MOD */
++	{0x0f, 0x04, 0x08}, /* EP7, UEP7_MOD */
++};
++
++#define WCH_INT_EN_DEFAULT (WCH_UIF_BUS_RST | WCH_UIF_TRANSFER | WCH_UIF_SUSPEND)
++
++/*
++ * Bring-up diagnostics: the ISR only bumps counters (no logging from interrupt
++ * context), the application reads them out through the shell.
++ */
++struct wch_usbfs_debug_counters {
++	uint32_t transfer;
++	uint32_t setup;
++	uint32_t in;
++	uint32_t out;
++	uint32_t sof;
++	uint32_t bus_reset;
++	uint32_t suspend;
++	uint32_t resume;
++	/* DMA address register write/read back check and the USB clock setup. */
++	uint32_t dma_written;
++	uint32_t dma_readback;
++	uint32_t rcc_cfgr0;
++	/* OR of INT_FG snapshots, including read-only status bits. */
++	uint32_t fg_seen;
++	uint8_t last_st;
++	uint8_t last_fg;
++	uint8_t last_mis;
++	uint8_t last_setup[8];
++};
++
++struct wch_usbfs_debug_counters wch_usbfs_dbg;
++
++#define WCH_USBFS_DBG_INC(field) (wch_usbfs_dbg.field++)
++
++/* Event handled by the driver thread. */
++#define WCH_EVT_SETUP 0
++
++struct wch_usbfs_ep {
++	/* Length of the packet currently handed to the controller. */
++	uint16_t in_len;
++	uint16_t out_len;
++	/* Data toggle of the next IN/OUT packet. */
++	uint8_t in_tog;
++	uint8_t out_tog;
++	/* A zero length packet still has to be sent for the current request. */
++	uint8_t in_zlp;
++	/* Directions enabled by the stack. */
++	uint8_t tx_en;
++	uint8_t rx_en;
++};
++
++struct udc_wch_usbfs_config {
++	volatile struct wch_usbfs_regs *base;
++	const struct device *clk_dev;
++	uint32_t clk_id;
++	void (*irq_enable_func)(const struct device *dev);
++	void (*irq_disable_func)(const struct device *dev);
++	size_t num_of_eps;
++	struct udc_ep_config *ep_cfg_in;
++	struct udc_ep_config *ep_cfg_out;
++};
++
++struct udc_wch_usbfs_data {
++	struct k_thread thread_data;
++	struct k_event events;
++	uint8_t setup[8];
++	/* Packet areas: receive at +0, transmit at +64 (see the file comment). */
++	uint8_t ep_buf[WCH_USBFS_MAX_EP][WCH_USBFS_EP_BUF_SIZE] __aligned(4);
++	struct wch_usbfs_ep ep[WCH_USBFS_MAX_EP];
++};
++
++static inline volatile struct wch_usbfs_regs *wch_regs(const struct device *dev)
++{
++	const struct udc_wch_usbfs_config *config = dev->config;
++
++	return config->base;
++}
++
++static inline struct wch_usbfs_ep *wch_ep_get(const struct device *dev, uint8_t ep_idx)
++{
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++
++	return &priv->ep[ep_idx];
++}
++
++/* Transmit packet area of an endpoint: base + 64 when it also receives. */
++static inline uint8_t *wch_ep_tx_buf(const struct device *dev, uint8_t ep_idx)
++{
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++	struct wch_usbfs_ep *ep = &priv->ep[ep_idx];
++
++	if (ep_idx == 0U || !ep->rx_en) {
++		return &priv->ep_buf[ep_idx][0];
++	}
++
++	return &priv->ep_buf[ep_idx][WCH_USBFS_TX_OFFSET];
++}
++
++static inline uint8_t *wch_ep_rx_buf(const struct device *dev, uint8_t ep_idx)
++{
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++
++	return &priv->ep_buf[ep_idx][0];
++}
++
++static inline uint8_t *wch_ep0_buf(const struct device *dev)
++{
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++
++	return &priv->ep_buf[0][0];
++}
++
++static inline volatile uint8_t *wch_mod_reg(volatile struct wch_usbfs_regs *regs, uint8_t off)
++{
++	return (volatile uint8_t *)((uintptr_t)regs + off);
++}
++
++/*
++ * Endpoint DMA address registers: word access only, see struct wch_usbfs_regs.
++ * An explicit volatile uint32_t store makes the compiler emit a single word
++ * store regardless of how the surrounding structure is declared.
++ */
++static inline void wch_ep_dma_set(volatile struct wch_usbfs_regs *regs, uint8_t ep, const void *buf)
++{
++	volatile uint32_t *dma =
++		(volatile uint32_t *)((uintptr_t)regs + WCH_USBFS_UEP0_DMA_OFF + 4U * ep);
++
++	*dma = (uint32_t)(uintptr_t)buf;
++}
++
++static inline void wch_set_tx_resp(volatile struct wch_usbfs_regs *regs, uint8_t ep,
++				   uint8_t res)
++{
++	regs->ep[ep].tx_ctrl = (regs->ep[ep].tx_ctrl & ~WCH_UEP_T_RES_MASK) | res;
++}
++
++static inline void wch_set_rx_resp(volatile struct wch_usbfs_regs *regs, uint8_t ep,
++				   uint8_t res)
++{
++	regs->ep[ep].rx_ctrl = (regs->ep[ep].rx_ctrl & ~WCH_UEP_R_RES_MASK) | res;
++}
++
++/*
++ * WCH's CH32V30x_D8 USBFS SimulateCDC example selects PLL/3 (encoding 2)
++ * at 144 MHz, before enabling the USBFS AHB peripheral clock.
++ */
++static int wch_usbfs_clock_config(void)
++{
++	uint32_t pre;
++
++	switch (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC) {
++	case 48000000U:
++		pre = WCH_RCC_USBPRE_DIV1;
++		break;
++	case 96000000U:
++		pre = WCH_RCC_USBPRE_DIV2;
++		break;
++	case 144000000U:
++		pre = WCH_RCC_USBPRE_DIV3;
++		break;
++	default:
++		LOG_ERR("Unsupported SYSCLK %u for USBFS 48 MHz clock",
++			CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC);
++		return -EINVAL;
++	}
++
++	RCC->CFGR0 = (RCC->CFGR0 & ~WCH_RCC_CFGR0_USBPRE_MASK) | pre;
++	if ((RCC->CFGR0 & WCH_RCC_CFGR0_USBPRE_MASK) != pre) {
++		LOG_WRN("USBPRE readback mismatch: expected %u, CFGR0=%08x",
++			pre >> 22, RCC->CFGR0);
++	}
++
++	return 0;
++}
++
++static void wch_ep_in_next(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, ep);
++	struct net_buf *buf = udc_buf_peek(cfg);
++	uint16_t mps = udc_mps_ep_size(cfg);
++	uint16_t len;
++
++	if (buf == NULL) {
++		/* Nothing queued, the controller answers with NAK. */
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_NAK);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (ep == 0U && udc_get_buf_info(buf)->setup) {
++		/* SETUP buffer, completed through udc_setup_received(). */
++		return;
++	}
++
++	len = MIN(buf->len, mps);
++	memcpy(wch_ep_tx_buf(dev, ep), buf->data, len);
++
++	xfer->in_len = len;
++	regs->ep[ep].tx_len = len;
++	regs->ep[ep].tx_ctrl =
++		WCH_UEP_T_RES_ACK | (xfer->in_tog ? WCH_UEP_T_TOG : 0U);
++	udc_ep_set_busy(cfg, true);
++}
++
++static void wch_ep_out_next(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, ep);
++	struct net_buf *buf = udc_buf_peek(cfg);
++
++	if (buf == NULL) {
++		/* Nothing queued, the controller answers with NAK. */
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_NAK);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (ep == 0U && udc_get_buf_info(buf)->setup) {
++		/* SETUP packets are accepted by the controller anyway. */
++		return;
++	}
++
++	/* The controller always receives into the endpoint packet area. */
++	xfer->out_len = udc_mps_ep_size(cfg);
++	regs->ep[ep].rx_ctrl =
++		WCH_UEP_R_RES_ACK | (xfer->out_tog ? WCH_UEP_R_TOG : 0U);
++	udc_ep_set_busy(cfg, true);
++}
++
++static void wch_ep_in_complete(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	struct net_buf *buf = udc_buf_get(cfg);
++
++	udc_ep_set_busy(cfg, false);
++
++	if (buf == NULL) {
++		LOG_ERR("IN ep 0x%02x completed without request", cfg->addr);
++		return;
++	}
++
++	udc_submit_ep_event(dev, buf, 0);
++	wch_ep_in_next(dev, cfg);
++}
++
++static void wch_ep_out_complete(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	struct net_buf *buf = udc_buf_get(cfg);
++
++	udc_ep_set_busy(cfg, false);
++
++	if (buf == NULL) {
++		LOG_ERR("OUT ep 0x%02x completed without request", cfg->addr);
++		return;
++	}
++
++	udc_submit_ep_event(dev, buf, 0);
++	wch_ep_out_next(dev, cfg);
++}
++
++static void wch_handle_in(const struct device *dev, uint8_t ep)
++{
++	struct udc_ep_config *cfg = udc_get_ep_cfg(dev, USB_EP_DIR_IN | ep);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, ep);
++	struct net_buf *buf;
++
++	if (cfg == NULL) {
++		LOG_ERR("IN interrupt for unknown ep %u", ep);
++		return;
++	}
++
++	WCH_USBFS_DBG_INC(in);
++
++	buf = udc_buf_peek(cfg);
++	if (buf == NULL) {
++		LOG_ERR("IN ep 0x%02x completed without request", cfg->addr);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (xfer->in_len != 0U) {
++		net_buf_pull(buf, xfer->in_len);
++	}
++
++	/* The next packet uses the opposite data toggle. */
++	xfer->in_tog ^= 1U;
++
++	if (buf->len != 0U) {
++		wch_ep_in_next(dev, cfg);
++		return;
++	}
++
++	if (xfer->in_zlp == 0U && xfer->in_len == udc_mps_ep_size(cfg) &&
++	    udc_ep_buf_has_zlp(buf)) {
++		/* The transfer has to be terminated by a zero length packet. */
++		xfer->in_zlp = 1U;
++		udc_ep_buf_clear_zlp(buf);
++		wch_ep_in_next(dev, cfg);
++		return;
++	}
++
++	xfer->in_zlp = 0U;
++	wch_ep_in_complete(dev, cfg);
++}
++
++static void wch_handle_out(const struct device *dev, uint8_t ep)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	struct udc_ep_config *cfg = udc_get_ep_cfg(dev, USB_EP_DIR_OUT | ep);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, ep);
++	uint16_t rx_len = regs->rx_len & 0xffffU;
++	uint16_t len;
++	struct net_buf *buf;
++
++	if (cfg == NULL) {
++		LOG_ERR("OUT interrupt for unknown ep %u", ep);
++		return;
++	}
++
++	WCH_USBFS_DBG_INC(out);
++
++	buf = udc_buf_peek(cfg);
++	if (buf == NULL) {
++		LOG_ERR("OUT ep 0x%02x completed without request", cfg->addr);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (rx_len > udc_mps_ep_size(cfg)) {
++		LOG_WRN("OUT ep 0x%02x length %u exceeds mps %u", cfg->addr, rx_len,
++			udc_mps_ep_size(cfg));
++		rx_len = udc_mps_ep_size(cfg);
++	}
++
++	len = MIN(rx_len, net_buf_tailroom(buf));
++	net_buf_add_mem(buf, wch_ep_rx_buf(dev, ep), len);
++
++	xfer->out_tog ^= 1U;
++
++	if (rx_len == udc_mps_ep_size(cfg) && net_buf_tailroom(buf) != 0U) {
++		/* More packets of the same request are expected. */
++		wch_ep_out_next(dev, cfg);
++		return;
++	}
++
++	wch_ep_out_complete(dev, cfg);
++}
++
++static void wch_handle_setup(const struct device *dev)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, 0);
++	struct udc_ep_config *cfg_in = udc_get_ep_cfg(dev, USB_CONTROL_EP_IN);
++	struct udc_ep_config *cfg_out = udc_get_ep_cfg(dev, USB_CONTROL_EP_OUT);
++
++	memcpy(priv->setup, wch_ep0_buf(dev), sizeof(priv->setup));
++
++	WCH_USBFS_DBG_INC(setup);
++	memcpy(wch_usbfs_dbg.last_setup, priv->setup, sizeof(wch_usbfs_dbg.last_setup));
++
++	/*
++	 * A new SETUP packet always restarts the control transfer and uses
++	 * DATA1 for the first data/status packet in both directions.
++	 */
++	regs->ep[0].tx_len = 0;
++	regs->ep[0].tx_ctrl = WCH_UEP_T_RES_NAK | WCH_UEP_T_TOG;
++	regs->ep[0].rx_ctrl = WCH_UEP_R_RES_NAK | WCH_UEP_R_TOG;
++
++	xfer->in_tog = 1U;
++	xfer->out_tog = 1U;
++	xfer->in_zlp = 0U;
++	xfer->in_len = 0U;
++	xfer->out_len = 0U;
++
++	udc_ep_set_busy(cfg_in, false);
++	udc_ep_set_busy(cfg_out, false);
++
++	k_event_post(&priv->events, BIT(WCH_EVT_SETUP));
++}
++
++static void wch_handle_bus_reset(const struct device *dev)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	const struct udc_wch_usbfs_config *config = dev->config;
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++
++	regs->dev_addr = 0;
++
++	/*
++	 * A bus reset resets the endpoint configuration of the controller, so
++	 * rebuild the endpoint mode registers from the driver state (the stack
++	 * still considers the endpoints enabled) and put the packet state back
++	 * into a known idle state.
++	 */
++	uint8_t mod[4] = {0U, 0U, 0U, 0U};
++
++	for (uint8_t ep = 1U; ep < config->num_of_eps; ep++) {
++		const struct wch_usbfs_ep_mod *m = &wch_usbfs_ep_mod[ep];
++		struct udc_ep_config *cfg_in = udc_get_ep_cfg(dev, USB_EP_DIR_IN | ep);
++		struct udc_ep_config *cfg_out = udc_get_ep_cfg(dev, USB_EP_DIR_OUT | ep);
++
++		if (priv->ep[ep].tx_en != 0U) {
++			mod[m->reg_off - 0x0cU] |= m->tx_en;
++		}
++
++		if (priv->ep[ep].rx_en != 0U) {
++			mod[m->reg_off - 0x0cU] |= m->rx_en;
++		}
++
++		priv->ep[ep].in_tog = 0U;
++		priv->ep[ep].out_tog = 0U;
++		priv->ep[ep].in_zlp = 0U;
++		priv->ep[ep].in_len = 0U;
++		priv->ep[ep].out_len = 0U;
++
++		wch_ep_dma_set(regs, ep, &priv->ep_buf[ep][0]);
++		regs->ep[ep].tx_len = 0;
++		regs->ep[ep].tx_ctrl = WCH_UEP_T_RES_NAK;
++		regs->ep[ep].rx_ctrl = WCH_UEP_R_RES_NAK;
++
++		if (cfg_in != NULL) {
++			udc_ep_set_busy(cfg_in, false);
++		}
++
++		if (cfg_out != NULL) {
++			udc_ep_set_busy(cfg_out, false);
++		}
++	}
++
++	regs->uep4_1_mod = mod[0];
++	regs->uep2_3_mod = mod[1];
++	regs->uep5_6_mod = mod[2];
++	regs->uep7_mod = mod[3];
++
++	/* The controller may have lost its interrupt enables as well. */
++	regs->int_en = WCH_INT_EN_DEFAULT;
++
++	priv->ep[0].in_tog = 0U;
++	priv->ep[0].out_tog = 0U;
++	priv->ep[0].in_zlp = 0U;
++	priv->ep[0].in_len = 0U;
++	priv->ep[0].out_len = 0U;
++
++	wch_ep_dma_set(regs, 0, wch_ep0_buf(dev));
++	regs->ep[0].tx_len = 0;
++	regs->ep[0].tx_ctrl = WCH_UEP_T_RES_NAK;
++	regs->ep[0].rx_ctrl = WCH_UEP_R_RES_ACK;
++
++	/*
++	 * Re-arm requests that are still queued: they were armed before the
++	 * reset and the controller dropped their packet state.
++	 */
++	for (uint8_t ep = 1U; ep < config->num_of_eps; ep++) {
++		struct udc_ep_config *cfg = udc_get_ep_cfg(dev, USB_EP_DIR_IN | ep);
++
++		if (cfg != NULL && !udc_ep_is_busy(cfg) && udc_buf_peek(cfg) != NULL) {
++			wch_ep_in_next(dev, cfg);
++		}
++
++		cfg = udc_get_ep_cfg(dev, USB_EP_DIR_OUT | ep);
++		if (cfg != NULL && !udc_ep_is_busy(cfg) && udc_buf_peek(cfg) != NULL) {
++			wch_ep_out_next(dev, cfg);
++		}
++	}
++
++	udc_submit_event(dev, UDC_EVT_RESET, 0);
++}
++
++static void wch_usbfs_isr(const void *arg)
++{
++	const struct device *dev = (const struct device *)arg;
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t int_fg = regs->int_fg;
++	uint8_t int_st;
++
++	if (int_fg == 0U) {
++		return;
++	}
++
++	/*
++	 * INT_FG bits 0..4 are W1C interrupt flags. Bits 5..7 are read-only
++	 * SIE_FREE, TOG_OK and IS_NAK; bit 7 is not a device SOF flag.
++	 */
++	wch_usbfs_dbg.fg_seen |= int_fg;
++	wch_usbfs_dbg.last_fg = int_fg;
++
++	int_st = regs->int_st;
++	wch_usbfs_dbg.last_st = int_st;
++
++	if ((int_fg & WCH_UIF_TRANSFER) != 0U) {
++		uint8_t ep = int_st & WCH_UIS_ENDP_MASK;
++
++		WCH_USBFS_DBG_INC(transfer);
++
++		switch (int_st & WCH_UIS_TOKEN_MASK) {
++		case WCH_UIS_TOKEN_IN:
++			wch_handle_in(dev, ep);
++			break;
++		case WCH_UIS_TOKEN_OUT:
++			/* EP0 ignores retransmitted packets with a stale toggle. */
++			if (ep != 0U || (int_st & WCH_UIS_TOG_OK) != 0U) {
++				wch_handle_out(dev, ep);
++			}
++			break;
++		case WCH_UIS_TOKEN_SETUP:
++			wch_handle_setup(dev);
++			break;
++		case WCH_UIS_TOKEN_SOF:
++			WCH_USBFS_DBG_INC(sof);
++			udc_submit_sof_event(dev);
++			break;
++		default:
++			break;
++		}
++
++		regs->int_fg = WCH_UIF_TRANSFER;
++		int_fg &= (uint8_t)~WCH_UIF_TRANSFER;
++	}
++
++	if ((int_fg & WCH_UIF_BUS_RST) != 0U) {
++		WCH_USBFS_DBG_INC(bus_reset);
++		wch_handle_bus_reset(dev);
++		regs->int_fg = WCH_UIF_BUS_RST;
++		int_fg &= (uint8_t)~WCH_UIF_BUS_RST;
++	}
++
++	if ((int_fg & WCH_UIF_SUSPEND) != 0U) {
++		/*
++		 * Match the vendor's acknowledge/delay/read sequence.
++		 * Temporary bring-up workaround: count suspend/resume without
++		 * publishing stack events until control completion vs. resume
++		 * ordering has been verified. This is not full suspend support.
++		 */
++		regs->int_fg = WCH_UIF_SUSPEND;
++		k_busy_wait(10);
++		wch_usbfs_dbg.last_mis = regs->mis_st;
++
++		if ((regs->mis_st & WCH_UMS_SUSPEND) != 0U) {
++			WCH_USBFS_DBG_INC(suspend);
++		} else {
++			WCH_USBFS_DBG_INC(resume);
++		}
++
++		int_fg &= (uint8_t)~WCH_UIF_SUSPEND;
++	}
++
++	/* Acknowledge only remaining writable interrupt flags. */
++	int_fg &= WCH_UIF_W1C_MASK;
++	if (int_fg != 0U) {
++		regs->int_fg = int_fg;
++	}
++}
++
++static void wch_thread_handler(const struct device *dev)
++{
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++	uint32_t evt;
++
++	evt = k_event_wait(&priv->events, UINT32_MAX, false, K_FOREVER);
++
++	if ((evt & BIT(WCH_EVT_SETUP)) != 0U) {
++		k_event_clear(&priv->events, BIT(WCH_EVT_SETUP));
++		udc_setup_received(dev, priv->setup);
++	}
++}
++
++static int udc_wch_usbfs_ep_enqueue(const struct device *dev,
++				    struct udc_ep_config *const cfg,
++				    struct net_buf *const buf)
++{
++	unsigned int key;
++
++	LOG_DBG("%s enqueue 0x%02x %p", dev->name, cfg->addr, (void *)buf);
++
++	key = irq_lock();
++	udc_buf_put(cfg, buf);
++
++	if (cfg->stat.halted) {
++		/* Transfers are restarted by udc_wch_usbfs_ep_clear_halt(). */
++		irq_unlock(key);
++		return 0;
++	}
++
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		if (!udc_ep_is_busy(cfg)) {
++			wch_ep_in_next(dev, cfg);
++		}
++	} else if (!udc_ep_is_busy(cfg)) {
++		wch_ep_out_next(dev, cfg);
++	}
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_ep_dequeue(const struct device *dev,
++				    struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	unsigned int key;
++
++	key = irq_lock();
++
++	/* The controller must not access the buffers any more. */
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_NAK);
++	} else {
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_NAK);
++	}
++
++	udc_ep_set_busy(cfg, false);
++	udc_ep_cancel_queued(dev, cfg);
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_ep_enable(const struct device *dev,
++				   struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, ep);
++	unsigned int key;
++
++	LOG_DBG("Enable ep 0x%02x (mps %u)", cfg->addr, udc_mps_ep_size(cfg));
++
++	key = irq_lock();
++
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		xfer->tx_en = 1U;
++		xfer->in_tog = 0U;
++		xfer->in_zlp = 0U;
++		xfer->in_len = 0U;
++		regs->ep[ep].tx_len = 0;
++		regs->ep[ep].tx_ctrl = WCH_UEP_T_RES_NAK;
++	} else {
++		xfer->rx_en = 1U;
++		xfer->out_tog = 0U;
++		xfer->out_len = 0U;
++		/* Control OUT has to accept SETUP packets. */
++		regs->ep[ep].rx_ctrl = (ep == 0U) ? WCH_UEP_R_RES_ACK : WCH_UEP_R_RES_NAK;
++	}
++
++	if (ep != 0U) {
++		const struct wch_usbfs_ep_mod *mod = &wch_usbfs_ep_mod[ep];
++		volatile uint8_t *reg = wch_mod_reg(regs, mod->reg_off);
++		uint8_t bit = USB_EP_DIR_IS_IN(cfg->addr) ? mod->tx_en : mod->rx_en;
++
++		*reg |= bit;
++	}
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_ep_disable(const struct device *dev,
++				    struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, ep);
++	unsigned int key;
++
++	LOG_DBG("Disable ep 0x%02x", cfg->addr);
++
++	key = irq_lock();
++
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_NAK);
++		xfer->tx_en = 0U;
++	} else {
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_NAK);
++		xfer->rx_en = 0U;
++	}
++
++	if (ep != 0U) {
++		const struct wch_usbfs_ep_mod *mod = &wch_usbfs_ep_mod[ep];
++		volatile uint8_t *reg = wch_mod_reg(regs, mod->reg_off);
++		uint8_t bit = USB_EP_DIR_IS_IN(cfg->addr) ? mod->tx_en : mod->rx_en;
++
++		*reg &= ~bit;
++	}
++
++	udc_ep_set_busy(cfg, false);
++	udc_ep_cancel_queued(dev, cfg);
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_ep_set_halt(const struct device *dev,
++				     struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++
++	LOG_DBG("Set halt ep 0x%02x", cfg->addr);
++
++	/* A control endpoint stall is terminated by the next SETUP packet. */
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_STALL);
++	} else {
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_STALL);
++	}
++
++	if (ep != 0U) {
++		cfg->stat.halted = true;
++	}
++
++	return 0;
++}
++
++static int udc_wch_usbfs_ep_clear_halt(const struct device *dev,
++				       struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_usbfs_ep *xfer = wch_ep_get(dev, ep);
++	unsigned int key;
++
++	LOG_DBG("Clear halt ep 0x%02x", cfg->addr);
++
++	if (ep == 0U) {
++		return 0;
++	}
++
++	key = irq_lock();
++
++	/* Clearing a halt resets the data toggle to DATA0. */
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		xfer->in_tog = 0U;
++		xfer->in_zlp = 0U;
++		regs->ep[ep].tx_ctrl = WCH_UEP_T_RES_NAK;
++	} else {
++		xfer->out_tog = 0U;
++		regs->ep[ep].rx_ctrl = WCH_UEP_R_RES_NAK;
++	}
++
++	cfg->stat.halted = false;
++	udc_ep_set_busy(cfg, false);
++
++	if (udc_buf_peek(cfg) != NULL) {
++		if (USB_EP_DIR_IS_IN(cfg->addr)) {
++			wch_ep_in_next(dev, cfg);
++		} else {
++			wch_ep_out_next(dev, cfg);
++		}
++	}
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_set_address(const struct device *dev, const uint8_t addr)
++{
++	volatile struct wch_usbfs_regs *regs = wch_regs(dev);
++	uint8_t value;
++
++	LOG_DBG("Set address %u for %s", addr, dev->name);
++
++	/* Bit 7 is a general purpose bit that must be preserved. */
++	value = (regs->dev_addr & BIT(7)) | (addr & BIT_MASK(7));
++	regs->dev_addr = value;
++
++	return 0;
++}
++
++static int udc_wch_usbfs_host_wakeup(const struct device *dev)
++{
++	ARG_UNUSED(dev);
++
++	/* The controller does not provide a device remote wakeup trigger. */
++	return -ENOTSUP;
++}
++
++static enum udc_bus_speed udc_wch_usbfs_device_speed(const struct device *dev)
++{
++	ARG_UNUSED(dev);
++
++	return UDC_BUS_SPEED_FS;
++}
++
++static int udc_wch_usbfs_enable(const struct device *dev)
++{
++	const struct udc_wch_usbfs_config *config = dev->config;
++	volatile struct wch_usbfs_regs *regs = config->base;
++	struct udc_wch_usbfs_data *priv = udc_get_private(dev);
++	int ret;
++
++	LOG_DBG("Enable device %s", dev->name);
++
++	ret = wch_usbfs_clock_config();
++	if (ret != 0) {
++		return ret;
++	}
++
++	ret = clock_control_on(config->clk_dev,
++			       (clock_control_subsys_t)(uintptr_t)config->clk_id);
++	if (ret != 0) {
++		LOG_ERR("Failed to enable USBFS clock");
++		return ret;
++	}
++
++	/* Reset the controller. */
++	regs->base_ctrl = WCH_UC_RESET_SIE | WCH_UC_CLR_ALL;
++	k_busy_wait(10);
++	regs->base_ctrl = 0;
++
++	regs->udev_ctrl = 0;
++	regs->dev_addr = 0;
++
++	/* Clear all pending interrupt flags before enabling them. */
++	regs->int_fg = WCH_UIF_W1C_MASK;
++	regs->int_en = WCH_INT_EN_DEFAULT;
++
++	/*
++	 * WCH EVT baseline: INT_BUSY | DMA_EN, then DEV_PU_EN at attachment.
++	 * Leave BASE_CTRL bit 4 clear, matching the official D8 example.
++	 */
++	regs->base_ctrl = WCH_UC_INT_BUSY | WCH_UC_DMA_EN;
++
++	memset(priv->ep, 0, sizeof(priv->ep));
++	for (uint8_t ep = 0U; ep < config->num_of_eps; ep++) {
++		wch_ep_dma_set(regs, ep, &priv->ep_buf[ep][0]);
++		regs->ep[ep].tx_len = 0;
++		regs->ep[ep].tx_ctrl = WCH_UEP_T_RES_NAK;
++		regs->ep[ep].rx_ctrl = WCH_UEP_R_RES_NAK;
++	}
++
++	/* Disable every endpoint mode bit, EP0 has no mode bit. */
++	regs->uep4_1_mod = 0;
++	regs->uep2_3_mod = 0;
++	regs->uep5_6_mod = 0;
++	regs->uep7_mod = 0;
++
++	priv->ep[0].in_tog = 0U;
++	wch_ep_dma_set(regs, 0, wch_ep0_buf(dev));
++	regs->ep[0].tx_ctrl = WCH_UEP_T_RES_NAK;
++	regs->ep[0].rx_ctrl = WCH_UEP_R_RES_ACK;
++
++	/* Bring-up check: the DMA address register has to read back the address. */
++	wch_usbfs_dbg.dma_written = (uint32_t)(uintptr_t)wch_ep0_buf(dev);
++	wch_usbfs_dbg.dma_readback = regs->uep_dma[0];
++	wch_usbfs_dbg.rcc_cfgr0 = RCC->CFGR0;
++
++	ret = udc_ep_enable_internal(dev, USB_CONTROL_EP_OUT, USB_EP_TYPE_CONTROL,
++				     WCH_USBFS_EP0_MPS, 0);
++	if (ret != 0) {
++		LOG_ERR("Failed to enable control OUT endpoint");
++		return ret;
++	}
++
++	ret = udc_ep_enable_internal(dev, USB_CONTROL_EP_IN, USB_EP_TYPE_CONTROL,
++				     WCH_USBFS_EP0_MPS, 0);
++	if (ret != 0) {
++		LOG_ERR("Failed to enable control IN endpoint");
++		return ret;
++	}
++
++	config->irq_enable_func(dev);
++
++	/* Attach the device to the bus (D+ pull-up and port enable). */
++	regs->base_ctrl |= WCH_UC_DEV_PU_EN;
++	regs->udev_ctrl = WCH_UD_PD_DIS | WCH_UD_PORT_EN;
++
++	return 0;
++}
++
++static int udc_wch_usbfs_disable(const struct device *dev)
++{
++	const struct udc_wch_usbfs_config *config = dev->config;
++	volatile struct wch_usbfs_regs *regs = config->base;
++
++	LOG_DBG("Disable device %s", dev->name);
++
++	config->irq_disable_func(dev);
++
++	/* Detach first, then tear the endpoints down. */
++	regs->udev_ctrl = 0;
++	regs->base_ctrl &= ~WCH_UC_DEV_PU_EN;
++
++	if (udc_ep_disable_internal(dev, USB_CONTROL_EP_IN) != 0) {
++		LOG_DBG("Control IN endpoint was not enabled");
++	}
++
++	if (udc_ep_disable_internal(dev, USB_CONTROL_EP_OUT) != 0) {
++		LOG_DBG("Control OUT endpoint was not enabled");
++	}
++
++	regs->base_ctrl = WCH_UC_RESET_SIE | WCH_UC_CLR_ALL;
++	k_busy_wait(10);
++	regs->base_ctrl = 0;
++
++	(void)clock_control_off(config->clk_dev,
++				(clock_control_subsys_t)(uintptr_t)config->clk_id);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_init(const struct device *dev)
++{
++	LOG_DBG("Init device %s", dev->name);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_shutdown(const struct device *dev)
++{
++	LOG_DBG("Shutdown device %s", dev->name);
++
++	return 0;
++}
++
++static int udc_wch_usbfs_driver_preinit(const struct device *dev)
++{
++	const struct udc_wch_usbfs_config *config = dev->config;
++	struct udc_data *data = dev->data;
++	int err;
++
++	k_mutex_init(&data->mutex);
++
++	data->caps.rwup = false;
++	data->caps.mps0 = UDC_MPS0_64;
++	/*
++	 * The controller does not acknowledge the status stage of a control
++	 * transfer by itself, the stack has to queue a status buffer.
++	 */
++	data->caps.out_ack = false;
++	data->caps.addr_before_status = false;
++	data->caps.hs = false;
++
++	for (uint8_t i = 0U; i < config->num_of_eps; i++) {
++		struct udc_ep_config *out = &config->ep_cfg_out[i];
++		struct udc_ep_config *in = &config->ep_cfg_in[i];
++
++		out->addr = USB_EP_DIR_OUT | i;
++		out->caps.out = 1;
++		in->addr = USB_EP_DIR_IN | i;
++		in->caps.in = 1;
++
++		if (i == 0U) {
++			out->caps.control = 1;
++			out->caps.mps = WCH_USBFS_EP0_MPS;
++			in->caps.control = 1;
++			in->caps.mps = WCH_USBFS_EP0_MPS;
++		} else {
++			out->caps.bulk = 1;
++			out->caps.interrupt = 1;
++			out->caps.iso = 1;
++			out->caps.mps = 64;
++			in->caps.bulk = 1;
++			in->caps.interrupt = 1;
++			in->caps.iso = 1;
++			in->caps.mps = 64;
++		}
++
++		err = udc_register_ep(dev, out);
++		if (err != 0) {
++			LOG_ERR("Failed to register OUT endpoint %u", i);
++			return err;
++		}
++
++		err = udc_register_ep(dev, in);
++		if (err != 0) {
++			LOG_ERR("Failed to register IN endpoint %u", i);
++			return err;
++		}
++	}
++
++	LOG_INF("Device %p, %u endpoints, Full-Speed", dev, config->num_of_eps);
++
++	return 0;
++}
++
++static void udc_wch_usbfs_lock(const struct device *dev)
++{
++	udc_lock_internal(dev, K_FOREVER);
++}
++
++static void udc_wch_usbfs_unlock(const struct device *dev)
++{
++	udc_unlock_internal(dev);
++}
++
++static const struct udc_api udc_wch_usbfs_api = {
++	.lock = udc_wch_usbfs_lock,
++	.unlock = udc_wch_usbfs_unlock,
++	.device_speed = udc_wch_usbfs_device_speed,
++	.init = udc_wch_usbfs_init,
++	.enable = udc_wch_usbfs_enable,
++	.disable = udc_wch_usbfs_disable,
++	.shutdown = udc_wch_usbfs_shutdown,
++	.set_address = udc_wch_usbfs_set_address,
++	.host_wakeup = udc_wch_usbfs_host_wakeup,
++	.ep_enable = udc_wch_usbfs_ep_enable,
++	.ep_disable = udc_wch_usbfs_ep_disable,
++	.ep_set_halt = udc_wch_usbfs_ep_set_halt,
++	.ep_clear_halt = udc_wch_usbfs_ep_clear_halt,
++	.ep_enqueue = udc_wch_usbfs_ep_enqueue,
++	.ep_dequeue = udc_wch_usbfs_ep_dequeue,
++};
++
++#define UDC_WCH_USBFS_DEVICE_DEFINE(n)							\
++	K_THREAD_STACK_DEFINE(udc_wch_usbfs_stack_##n,					\
++			      CONFIG_UDC_WCH_USBFS_STACK_SIZE);				\
++											\
++	static void udc_wch_usbfs_irq_enable_##n(const struct device *dev)		\
++	{										\
++		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), wch_usbfs_isr,	\
++			    DEVICE_DT_INST_GET(n), 0);					\
++		irq_enable(DT_INST_IRQN(n));						\
++	}										\
++											\
++	static void udc_wch_usbfs_irq_disable_##n(const struct device *dev)		\
++	{										\
++		irq_disable(DT_INST_IRQN(n));						\
++	}										\
++											\
++	static void udc_wch_usbfs_thread_##n(void *arg1, void *arg2, void *arg3)	\
++	{										\
++		const struct device *dev = (const struct device *)arg1;			\
++											\
++		ARG_UNUSED(arg2);							\
++		ARG_UNUSED(arg3);							\
++											\
++		while (true) {								\
++			wch_thread_handler(dev);					\
++		}									\
++	}										\
++											\
++	static struct udc_ep_config							\
++		ep_cfg_out_##n[DT_INST_PROP(n, num_bidir_endpoints)];			\
++	static struct udc_ep_config							\
++		ep_cfg_in_##n[DT_INST_PROP(n, num_bidir_endpoints)];			\
++											\
++	static const struct udc_wch_usbfs_config udc_wch_usbfs_config_##n = {		\
++		.base = (volatile struct wch_usbfs_regs *)DT_INST_REG_ADDR(n),		\
++		.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),			\
++		.clk_id = DT_INST_CLOCKS_CELL(n, id),					\
++		.irq_enable_func = udc_wch_usbfs_irq_enable_##n,			\
++		.irq_disable_func = udc_wch_usbfs_irq_disable_##n,			\
++		.num_of_eps = DT_INST_PROP(n, num_bidir_endpoints),			\
++		.ep_cfg_in = ep_cfg_in_##n,						\
++		.ep_cfg_out = ep_cfg_out_##n,						\
++	};										\
++											\
++	static struct udc_wch_usbfs_data udc_wch_usbfs_priv_##n;			\
++											\
++	static struct udc_data udc_data_##n = {						\
++		.mutex = Z_MUTEX_INITIALIZER(udc_data_##n.mutex),			\
++		.priv = &udc_wch_usbfs_priv_##n,					\
++	};										\
++											\
++	static int udc_wch_usbfs_init_##n(const struct device *dev)			\
++	{										\
++		struct udc_wch_usbfs_data *priv = udc_get_private(dev);			\
++											\
++		k_event_init(&priv->events);						\
++		k_thread_create(&priv->thread_data, udc_wch_usbfs_stack_##n,		\
++				K_THREAD_STACK_SIZEOF(udc_wch_usbfs_stack_##n),		\
++				udc_wch_usbfs_thread_##n, (void *)dev, NULL, NULL,	\
++				K_PRIO_COOP(CONFIG_UDC_WCH_USBFS_THREAD_PRIORITY),	\
++				K_ESSENTIAL, K_NO_WAIT);				\
++		k_thread_name_set(&priv->thread_data, dev->name);			\
++											\
++		return udc_wch_usbfs_driver_preinit(dev);				\
++	}										\
++											\
++	DEVICE_DT_INST_DEFINE(n, udc_wch_usbfs_init_##n, NULL, &udc_data_##n,		\
++			      &udc_wch_usbfs_config_##n, POST_KERNEL,			\
++			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &udc_wch_usbfs_api);
++
++DT_INST_FOREACH_STATUS_OKAY(UDC_WCH_USBFS_DEVICE_DEFINE)
+diff --git a/drivers/usb/udc/udc_wch_usbhs.c b/drivers/usb/udc/udc_wch_usbhs.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/usb/udc/udc_wch_usbhs.c
+@@ -0,0 +1,1136 @@
++/*
++ * Copyright (c) 2026 Zephyr contributors
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/*
++ * WCH CH32V305/CH32V307 USBHS (USB 2.0 High-Speed) device controller driver.
++ *
++ * The controller is DMA based: every endpoint number has an independent
++ * receive and transmit DMA address register and there is no shared packet
++ * FIFO. A packet is handed to the controller by writing the (4 byte aligned)
++ * buffer address into the corresponding DMA register together with the packet
++ * length, followed by the handshake response in UEPn_RX_CTRL/UEPn_TX_CTRL.
++ * Data is transferred packet by packet, which maps directly onto the Zephyr
++ * UDC request/net_buf model.
++ *
++ * BUF_MODE (hardware ping-pong) is intentionally left disabled: with a single
++ * enabled direction the DMA register of the other direction acts as the
++ * second buffer, so ping-pong cannot be combined with a bidirectional use of
++ * the same endpoint number. NAK/re-arm flow is used instead.
++ *
++ * Device remote wakeup is not supported by the controller.
++ */
++
++#define DT_DRV_COMPAT wch_ch32_usbhs
++
++#include "udc_common.h"
++
++#include <string.h>
++
++#include <hal_ch32fun.h>
++
++#include <zephyr/device.h>
++#include <zephyr/drivers/clock_control.h>
++#include <zephyr/drivers/usb/udc.h>
++#include <zephyr/irq.h>
++#include <zephyr/kernel.h>
++#include <zephyr/usb/usb_ch9.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_REGISTER(udc_wch_usbhs, CONFIG_UDC_DRIVER_LOG_LEVEL);
++
++#define WCH_USBHS_MAX_EP 16
++#define WCH_USBHS_EP0_MPS 64
++
++/* Bits of the USBHS PLL configuration in RCC CFGR2. */
++#define WCH_RCC_CFGR2_USBHS_MASK                                                       \
++	(USBHS_PLL_SRC_PRE_MASK | USBHS_PLL_SRC | USBHS_PLL_CKREF_MASK |               \
++	 USBHS_PLL_ALIVE | USB_CLK_SRC)
++
++/* USBHS device controller registers (base + 0x0000). */
++struct wch_usbhs_ep_maxlen {
++	uint16_t max_len;
++	uint16_t rsvd;
++} __packed;
++
++struct wch_usbhs_ep_ctrl {
++	uint16_t tx_len;
++	uint8_t tx_ctrl;
++	uint8_t rx_ctrl;
++} __packed;
++
++struct wch_usbhs_regs {
++	uint8_t control;         /* 0x00 */
++	uint8_t host_ctrl;       /* 0x01 */
++	uint8_t int_en;          /* 0x02 */
++	uint8_t dev_ad;          /* 0x03 */
++	uint16_t frame_no;       /* 0x04 */
++	uint8_t suspend;         /* 0x06 */
++	uint8_t rsvd0;           /* 0x07 */
++	uint8_t speed_type;      /* 0x08 */
++	uint8_t mis_st;          /* 0x09 */
++	uint8_t int_fg;          /* 0x0a */
++	uint8_t int_st;          /* 0x0b */
++	uint16_t rx_len;         /* 0x0c */
++	uint16_t rsvd1;          /* 0x0e */
++	uint32_t endp_config;    /* 0x10 */
++	uint32_t endp_type;      /* 0x14 */
++	uint32_t buf_mode;       /* 0x18 */
++	uint32_t uep0_dma;       /* 0x1c */
++	uint32_t rx_dma[15];     /* 0x20, EP1..EP15 */
++	uint32_t tx_dma[15];     /* 0x5c, EP1..EP15 */
++	struct wch_usbhs_ep_maxlen max_len[WCH_USBHS_MAX_EP]; /* 0x98 */
++	struct wch_usbhs_ep_ctrl ep[WCH_USBHS_MAX_EP];        /* 0xd8 */
++} __packed;
++
++/* R8_USB_CTRL */
++#define WCH_UC_DMA_EN       BIT(0)
++#define WCH_UC_CLR_ALL      BIT(1)
++#define WCH_UC_RESET_SIE    BIT(2)
++#define WCH_UC_INT_BUSY     BIT(3)
++#define WCH_UC_DEV_PU_EN    BIT(4)
++#define WCH_UC_SPEED_HIGH   BIT(5)
++#define WCH_UC_HOST_MODE    BIT(7)
++
++/* R8_USB_HOST_CTRL */
++#define WCH_UH_PHY_SUSPENDM BIT(4)
++
++/* R8_USB_INT_EN / R8_USB_INT_FG */
++#define WCH_UIF_BUS_RST     BIT(0)
++#define WCH_UIF_TRANSFER    BIT(1)
++#define WCH_UIF_SUSPEND     BIT(2)
++#define WCH_UIF_SOF_ACT     BIT(3)
++#define WCH_UIF_SETUP_ACT   BIT(5)
++
++/* R8_USB_MIS_ST */
++#define WCH_UMS_SUSPEND     BIT(2)
++
++/* R8_USB_INT_ST */
++#define WCH_UIS_TOKEN_MASK  0x30
++#define WCH_UIS_TOKEN_OUT   0x00
++#define WCH_UIS_TOKEN_SOF   0x10
++#define WCH_UIS_TOKEN_IN    0x20
++#define WCH_UIS_ENDP_MASK   0x0f
++
++/* R8_USB_SPEED_TYPE */
++#define WCH_SPEED_TYPE_MASK 0x03
++#define WCH_SPEED_TYPE_HIGH 0x01
++#define WCH_SPEED_TYPE_LOW  0x02
++
++/* UEPn_TX_CTRL */
++#define WCH_UEP_T_TOG_DATA1 BIT(3)
++#define WCH_UEP_T_RES_MASK  0x03
++#define WCH_UEP_T_RES_ACK   0x00
++#define WCH_UEP_T_RES_NAK   0x02
++#define WCH_UEP_T_RES_STALL 0x03
++
++/* UEPn_RX_CTRL */
++#define WCH_UEP_R_TOG_DATA1 BIT(3)
++#define WCH_UEP_R_RES_MASK  0x03
++#define WCH_UEP_R_RES_ACK   0x00
++#define WCH_UEP_R_RES_NAK   0x02
++#define WCH_UEP_R_RES_STALL 0x03
++
++/* R32_USB_ENDP_CONFIG / R32_USB_ENDP_TYPE */
++#define WCH_UEP_TX_EN(n)    BIT(n)
++#define WCH_UEP_RX_EN(n)    BIT(16 + (n))
++
++#define WCH_DEV_AD_MASK     BIT_MASK(7)
++
++/* Interrupts served by this driver. */
++#define WCH_INT_EN_DEFAULT                                                             \
++	(WCH_UIF_SETUP_ACT | WCH_UIF_TRANSFER | WCH_UIF_BUS_RST | WCH_UIF_SUSPEND)
++
++/* Event handled by the driver thread. */
++#define WCH_EVT_SETUP 0
++
++struct wch_ep_xfer {
++	/* Length of the packet currently handed to the controller. */
++	uint16_t in_len;
++	uint16_t out_len;
++	/* Data toggle of the next IN/OUT packet. */
++	uint8_t in_tog;
++	uint8_t out_tog;
++	/* A zero length packet still has to be sent for the current request. */
++	uint8_t in_zlp;
++};
++
++struct udc_wch_usbhs_config {
++	volatile struct wch_usbhs_regs *base;
++	const struct device *clk_dev;
++	uint32_t clk_id;
++	void (*irq_enable_func)(const struct device *dev);
++	void (*irq_disable_func)(const struct device *dev);
++	size_t num_of_eps;
++	struct udc_ep_config *ep_cfg_in;
++	struct udc_ep_config *ep_cfg_out;
++	bool hs;
++};
++
++struct udc_wch_usbhs_data {
++	struct k_thread thread_data;
++	struct k_event events;
++	/* SETUP packets always land in the dedicated control buffer. */
++	uint8_t setup[8];
++	uint8_t ep0_buf[WCH_USBHS_EP0_MPS] __aligned(4);
++	struct wch_ep_xfer ep[WCH_USBHS_MAX_EP];
++};
++
++static inline volatile struct wch_usbhs_regs *wch_regs(const struct device *dev)
++{
++	const struct udc_wch_usbhs_config *config = dev->config;
++
++	return config->base;
++}
++
++static inline struct wch_ep_xfer *wch_ep_xfer_get(const struct device *dev, uint8_t ep_idx)
++{
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++
++	return &priv->ep[ep_idx];
++}
++
++static inline void wch_set_tx_resp(volatile struct wch_usbhs_regs *regs, uint8_t ep,
++				   uint8_t res)
++{
++	regs->ep[ep].tx_ctrl = (regs->ep[ep].tx_ctrl & ~WCH_UEP_T_RES_MASK) | res;
++}
++
++static inline void wch_set_rx_resp(volatile struct wch_usbhs_regs *regs, uint8_t ep,
++				   uint8_t res)
++{
++	regs->ep[ep].rx_ctrl = (regs->ep[ep].rx_ctrl & ~WCH_UEP_R_RES_MASK) | res;
++}
++
++/*
++ * Bring up the 480 MHz USBHS PHY PLL. It is fed from HSE and divided down to
++ * the reference clock expected by the PHY, mirroring the vendor
++ * initialization sequence (USBHS_RCC_Init()).
++ */
++static void wch_usbhs_pll_enable(void)
++{
++	uint32_t cfgr2;
++	const uint32_t hse = DT_PROP(DT_NODELABEL(clk_hse), clock_frequency);
++
++	BUILD_ASSERT(DT_PROP(DT_NODELABEL(clk_hse), clock_frequency) % 4000000U == 0 &&
++		     DT_PROP(DT_NODELABEL(clk_hse), clock_frequency) >= 4000000U &&
++		     DT_PROP(DT_NODELABEL(clk_hse), clock_frequency) <= 32000000U,
++		     "USBHS requires a supported 4 MHz reference divider (1..8)");
++
++	cfgr2 = RCC->CFGR2 & ~WCH_RCC_CFGR2_USBHS_MASK;
++	/* The EVT uses 8 MHz, WCH-LinkE uses 12 MHz. PRE encodes divisor - 1. */
++	cfgr2 |= USB_CLK_SRC | USBHS_PLL_CKREF_4M |
++		 FIELD_PREP(USBHS_PLL_SRC_PRE_MASK, hse / 4000000U - 1U);
++	RCC->CFGR2 = cfgr2;
++
++	RCC->CFGR2 |= USBHS_PLL_ALIVE;
++
++	/* USBHS_PLL_ALIVE doubles as enable and lock indication. */
++	for (unsigned int i = 0U; i < 100000U; i++) {
++		if ((RCC->CFGR2 & USBHS_PLL_ALIVE) != 0U) {
++			break;
++		}
++	}
++}
++
++static void wch_ep_in_next(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_ep_xfer *xfer = wch_ep_xfer_get(dev, ep);
++	struct net_buf *buf = udc_buf_peek(cfg);
++	uint16_t mps = udc_mps_ep_size(cfg);
++	uint16_t len;
++
++	if (buf == NULL) {
++		/* Nothing queued, the controller answers with NAK. */
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_NAK);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (ep == 0U && udc_get_buf_info(buf)->setup) {
++		/* SETUP buffer, completed through udc_setup_received(). */
++		return;
++	}
++
++	len = MIN(buf->len, mps);
++
++	if (ep == 0U) {
++		memcpy(priv->ep0_buf, buf->data, len);
++		regs->uep0_dma = (uint32_t)(uintptr_t)priv->ep0_buf;
++	} else {
++		regs->tx_dma[ep - 1U] = (uint32_t)(uintptr_t)buf->data;
++	}
++
++	xfer->in_len = len;
++	regs->ep[ep].tx_len = len;
++	regs->ep[ep].tx_ctrl =
++		WCH_UEP_T_RES_ACK | (xfer->in_tog ? WCH_UEP_T_TOG_DATA1 : 0U);
++	udc_ep_set_busy(cfg, true);
++}
++
++static void wch_ep_out_next(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_ep_xfer *xfer = wch_ep_xfer_get(dev, ep);
++	struct net_buf *buf = udc_buf_peek(cfg);
++	uint16_t mps = udc_mps_ep_size(cfg);
++	uint16_t len;
++
++	if (buf == NULL) {
++		/* Nothing queued, the controller answers with NAK. */
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_NAK);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (ep == 0U) {
++		if (udc_get_buf_info(buf)->setup) {
++			/* SETUP packets are accepted by the controller anyway. */
++			return;
++		}
++
++		/* EP0 always receives through the dedicated control buffer. */
++		len = mps;
++		regs->uep0_dma = (uint32_t)(uintptr_t)priv->ep0_buf;
++	} else {
++		len = MIN(net_buf_tailroom(buf), mps);
++		if (len == 0U) {
++			/* The stack always queues buffers with room left. */
++			LOG_ERR("ep 0x%02x has no tailroom", cfg->addr);
++			wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_NAK);
++			udc_ep_set_busy(cfg, false);
++			return;
++		}
++
++		regs->rx_dma[ep - 1U] = (uint32_t)(uintptr_t)buf->data;
++		regs->max_len[ep].max_len = len;
++	}
++
++	xfer->out_len = len;
++	regs->ep[ep].rx_ctrl =
++		WCH_UEP_R_RES_ACK | (xfer->out_tog ? WCH_UEP_R_TOG_DATA1 : 0U);
++	udc_ep_set_busy(cfg, true);
++}
++
++static void wch_ep_in_complete(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	struct net_buf *buf = udc_buf_get(cfg);
++
++	udc_ep_set_busy(cfg, false);
++
++	if (buf == NULL) {
++		LOG_ERR("IN ep 0x%02x completed without request", cfg->addr);
++		return;
++	}
++
++	udc_submit_ep_event(dev, buf, 0);
++	wch_ep_in_next(dev, cfg);
++}
++
++static void wch_ep_out_complete(const struct device *dev, struct udc_ep_config *const cfg)
++{
++	struct net_buf *buf = udc_buf_get(cfg);
++
++	udc_ep_set_busy(cfg, false);
++
++	if (buf == NULL) {
++		LOG_ERR("OUT ep 0x%02x completed without request", cfg->addr);
++		return;
++	}
++
++	udc_submit_ep_event(dev, buf, 0);
++	wch_ep_out_next(dev, cfg);
++}
++
++static void wch_handle_in(const struct device *dev, uint8_t ep)
++{
++	struct udc_ep_config *cfg = udc_get_ep_cfg(dev, USB_EP_DIR_IN | ep);
++	struct wch_ep_xfer *xfer = wch_ep_xfer_get(dev, ep);
++	struct net_buf *buf;
++
++	if (cfg == NULL) {
++		LOG_ERR("IN interrupt for unknown ep %u", ep);
++		return;
++	}
++
++	buf = udc_buf_peek(cfg);
++	if (buf == NULL) {
++		LOG_ERR("IN ep 0x%02x completed without request", cfg->addr);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (xfer->in_len != 0U) {
++		net_buf_pull(buf, xfer->in_len);
++	}
++
++	/* The next packet uses the opposite data toggle. */
++	xfer->in_tog ^= 1U;
++
++	if (buf->len != 0U) {
++		wch_ep_in_next(dev, cfg);
++		return;
++	}
++
++	if (xfer->in_zlp == 0U && xfer->in_len == udc_mps_ep_size(cfg) &&
++	    udc_ep_buf_has_zlp(buf)) {
++		/* The transfer has to be terminated by a zero length packet. */
++		xfer->in_zlp = 1U;
++		udc_ep_buf_clear_zlp(buf);
++		wch_ep_in_next(dev, cfg);
++		return;
++	}
++
++	xfer->in_zlp = 0U;
++	wch_ep_in_complete(dev, cfg);
++}
++
++static void wch_handle_out(const struct device *dev, uint8_t ep)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++	struct udc_ep_config *cfg = udc_get_ep_cfg(dev, USB_EP_DIR_OUT | ep);
++	struct wch_ep_xfer *xfer = wch_ep_xfer_get(dev, ep);
++	uint16_t rx_len = regs->rx_len & 0xffffU;
++	uint16_t len;
++	struct net_buf *buf;
++
++	if (cfg == NULL) {
++		LOG_ERR("OUT interrupt for unknown ep %u", ep);
++		return;
++	}
++
++	buf = udc_buf_peek(cfg);
++	if (buf == NULL) {
++		LOG_ERR("OUT ep 0x%02x completed without request", cfg->addr);
++		udc_ep_set_busy(cfg, false);
++		return;
++	}
++
++	if (ep == 0U) {
++		/* The controller always receives EP0 into the control buffer. */
++		len = MIN(rx_len, net_buf_tailroom(buf));
++		net_buf_add_mem(buf, priv->ep0_buf, len);
++	} else {
++		len = MIN(rx_len, xfer->out_len);
++		net_buf_add(buf, len);
++	}
++
++	xfer->out_tog ^= 1U;
++
++	if (rx_len == udc_mps_ep_size(cfg) && net_buf_tailroom(buf) != 0U) {
++		/* More packets of the same request are expected. */
++		wch_ep_out_next(dev, cfg);
++		return;
++	}
++
++	wch_ep_out_complete(dev, cfg);
++}
++
++static void wch_handle_setup(const struct device *dev)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++	struct wch_ep_xfer *xfer = wch_ep_xfer_get(dev, 0);
++	struct udc_ep_config *cfg_in = udc_get_ep_cfg(dev, USB_CONTROL_EP_IN);
++	struct udc_ep_config *cfg_out = udc_get_ep_cfg(dev, USB_CONTROL_EP_OUT);
++
++	memcpy(priv->setup, priv->ep0_buf, sizeof(priv->setup));
++
++	/*
++	 * A new SETUP packet always restarts the control transfer and uses
++	 * DATA1 for the first data/status packet in both directions.
++	 */
++	regs->ep[0].tx_len = 0;
++	regs->ep[0].tx_ctrl = WCH_UEP_T_RES_NAK | WCH_UEP_T_TOG_DATA1;
++	regs->ep[0].rx_ctrl = WCH_UEP_R_RES_NAK | WCH_UEP_R_TOG_DATA1;
++
++	xfer->in_tog = 1U;
++	xfer->out_tog = 1U;
++	xfer->in_zlp = 0U;
++	xfer->in_len = 0U;
++	xfer->out_len = 0U;
++
++	udc_ep_set_busy(cfg_in, false);
++	udc_ep_set_busy(cfg_out, false);
++
++	k_event_post(&priv->events, BIT(WCH_EVT_SETUP));
++}
++
++static void wch_handle_bus_reset(const struct device *dev)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++	const struct udc_wch_usbhs_config *config = dev->config;
++
++	regs->dev_ad = 0;
++	regs->buf_mode = 0;
++
++	for (uint8_t ep = 1U; ep < config->num_of_eps; ep++) {
++		struct udc_ep_config *cfg;
++
++		priv->ep[ep].in_tog = 0U;
++		priv->ep[ep].out_tog = 0U;
++		priv->ep[ep].in_zlp = 0U;
++		priv->ep[ep].in_len = 0U;
++		priv->ep[ep].out_len = 0U;
++
++		regs->ep[ep].tx_len = 0;
++		regs->ep[ep].tx_ctrl = WCH_UEP_T_RES_NAK;
++		regs->ep[ep].rx_ctrl = WCH_UEP_R_RES_NAK;
++
++		cfg = udc_get_ep_cfg(dev, USB_EP_DIR_IN | ep);
++		if (cfg != NULL) {
++			udc_ep_set_busy(cfg, false);
++		}
++
++		cfg = udc_get_ep_cfg(dev, USB_EP_DIR_OUT | ep);
++		if (cfg != NULL) {
++			udc_ep_set_busy(cfg, false);
++		}
++	}
++
++	priv->ep[0].in_tog = 1U;
++	priv->ep[0].out_tog = 0U;
++	priv->ep[0].in_zlp = 0U;
++	priv->ep[0].in_len = 0U;
++	priv->ep[0].out_len = 0U;
++
++	regs->uep0_dma = (uint32_t)(uintptr_t)priv->ep0_buf;
++	regs->max_len[0].max_len = WCH_USBHS_EP0_MPS;
++	regs->ep[0].tx_len = 0;
++	regs->ep[0].tx_ctrl = WCH_UEP_T_RES_NAK | WCH_UEP_T_TOG_DATA1;
++	regs->ep[0].rx_ctrl = WCH_UEP_R_RES_ACK;
++
++	udc_submit_event(dev, UDC_EVT_RESET, 0);
++}
++
++static void wch_usbhs_isr(const void *arg)
++{
++	const struct device *dev = (const struct device *)arg;
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	uint8_t int_fg = regs->int_fg;
++	uint8_t int_st = regs->int_st;
++
++	if (int_fg == 0U) {
++		return;
++	}
++
++	if ((int_fg & WCH_UIF_TRANSFER) != 0U) {
++		/*
++		 * Any packet means the bus is active, so a previously reported
++		 * suspend can no longer be valid. Without this a spurious
++		 * suspend (the bus is briefly idle while the host starts
++		 * enumeration) would block all control transfers.
++		 */
++		if (udc_is_suspended(dev)) {
++			udc_set_suspended(dev, false);
++			udc_submit_event(dev, UDC_EVT_RESUME, 0);
++		}
++
++		switch (int_st & WCH_UIS_TOKEN_MASK) {
++		case WCH_UIS_TOKEN_IN:
++			wch_handle_in(dev, int_st & WCH_UIS_ENDP_MASK);
++			break;
++		case WCH_UIS_TOKEN_OUT:
++			wch_handle_out(dev, int_st & WCH_UIS_ENDP_MASK);
++			break;
++		case WCH_UIS_TOKEN_SOF:
++			udc_submit_sof_event(dev);
++			break;
++		default:
++			break;
++		}
++
++		regs->int_fg = WCH_UIF_TRANSFER;
++		return;
++	}
++
++	if ((int_fg & WCH_UIF_SETUP_ACT) != 0U) {
++		wch_handle_setup(dev);
++		regs->int_fg = WCH_UIF_SETUP_ACT;
++		return;
++	}
++
++	if ((int_fg & WCH_UIF_BUS_RST) != 0U) {
++		wch_handle_bus_reset(dev);
++		regs->int_fg = WCH_UIF_BUS_RST;
++		return;
++	}
++
++	if ((int_fg & WCH_UIF_SUSPEND) != 0U) {
++		/*
++		 * Clear the flag first: the state in MIS_ST is only valid a
++		 * short while after the interrupt has been acknowledged (the
++		 * vendor driver waits 10 us here as well), otherwise a resume
++		 * is misread as another suspend and the device stays suspended
++		 * forever.
++		 */
++		regs->int_fg = WCH_UIF_SUSPEND;
++		k_busy_wait(10);
++
++		if ((regs->mis_st & WCH_UMS_SUSPEND) != 0U) {
++			if (!udc_is_suspended(dev)) {
++				udc_set_suspended(dev, true);
++				udc_submit_event(dev, UDC_EVT_SUSPEND, 0);
++			}
++		} else if (udc_is_suspended(dev)) {
++			udc_set_suspended(dev, false);
++			udc_submit_event(dev, UDC_EVT_RESUME, 0);
++		}
++
++		return;
++	}
++
++	/* Clear remaining flags (SOF, FIFO overrun, ...). */
++	regs->int_fg = int_fg;
++}
++
++static void wch_thread_handler(const struct device *dev)
++{
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++	uint32_t evt;
++
++	evt = k_event_wait(&priv->events, UINT32_MAX, false, K_FOREVER);
++
++	if ((evt & BIT(WCH_EVT_SETUP)) != 0U) {
++		k_event_clear(&priv->events, BIT(WCH_EVT_SETUP));
++		udc_setup_received(dev, priv->setup);
++	}
++}
++
++static int udc_wch_usbhs_ep_enqueue(const struct device *dev,
++				    struct udc_ep_config *const cfg,
++				    struct net_buf *const buf)
++{
++	unsigned int key;
++
++	LOG_DBG("%s enqueue 0x%02x %p", dev->name, cfg->addr, (void *)buf);
++
++	key = irq_lock();
++	udc_buf_put(cfg, buf);
++
++	if (cfg->stat.halted) {
++		/* Transfers are restarted by udc_wch_usbhs_ep_clear_halt(). */
++		irq_unlock(key);
++		return 0;
++	}
++
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		if (!udc_ep_is_busy(cfg)) {
++			wch_ep_in_next(dev, cfg);
++		}
++	} else if (!udc_ep_is_busy(cfg)) {
++		wch_ep_out_next(dev, cfg);
++	}
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_ep_dequeue(const struct device *dev,
++				    struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	unsigned int key;
++
++	key = irq_lock();
++
++	/* The controller must not access the buffers any more. */
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_NAK);
++	} else {
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_NAK);
++	}
++
++	udc_ep_set_busy(cfg, false);
++	udc_ep_cancel_queued(dev, cfg);
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_ep_enable(const struct device *dev,
++				   struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_ep_xfer *xfer = wch_ep_xfer_get(dev, ep);
++	uint16_t mps = udc_mps_ep_size(cfg);
++	uint8_t type = cfg->attributes & USB_EP_TRANSFER_TYPE_MASK;
++	unsigned int key;
++
++	LOG_DBG("Enable ep 0x%02x (mps %u)", cfg->addr, mps);
++
++	key = irq_lock();
++
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		if (type == USB_EP_TYPE_ISO) {
++			regs->endp_type |= WCH_UEP_TX_EN(ep);
++		} else {
++			regs->endp_type &= ~WCH_UEP_TX_EN(ep);
++		}
++
++		xfer->in_tog = 0U;
++		xfer->in_zlp = 0U;
++		xfer->in_len = 0U;
++		regs->ep[ep].tx_len = 0;
++		regs->ep[ep].tx_ctrl = (ep == 0U) ? (WCH_UEP_T_RES_NAK | WCH_UEP_T_TOG_DATA1) :
++						    WCH_UEP_T_RES_NAK;
++		regs->endp_config |= WCH_UEP_TX_EN(ep);
++	} else {
++		if (type == USB_EP_TYPE_ISO) {
++			regs->endp_type |= WCH_UEP_RX_EN(ep);
++		} else {
++			regs->endp_type &= ~WCH_UEP_RX_EN(ep);
++		}
++
++		xfer->out_tog = 0U;
++		xfer->out_len = 0U;
++		regs->max_len[ep].max_len = mps;
++		/* Control OUT has to accept SETUP packets. */
++		regs->ep[ep].rx_ctrl = (ep == 0U) ? WCH_UEP_R_RES_ACK : WCH_UEP_R_RES_NAK;
++		regs->endp_config |= WCH_UEP_RX_EN(ep);
++	}
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_ep_disable(const struct device *dev,
++				    struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	bool is_in = USB_EP_DIR_IS_IN(cfg->addr);
++	unsigned int key;
++
++	LOG_DBG("Disable ep 0x%02x", cfg->addr);
++
++	key = irq_lock();
++
++	if (is_in) {
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_NAK);
++		regs->endp_config &= ~WCH_UEP_TX_EN(ep);
++		regs->endp_type &= ~WCH_UEP_TX_EN(ep);
++	} else {
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_NAK);
++		regs->max_len[ep].max_len = 0;
++		regs->endp_config &= ~WCH_UEP_RX_EN(ep);
++		regs->endp_type &= ~WCH_UEP_RX_EN(ep);
++	}
++
++	udc_ep_set_busy(cfg, false);
++	udc_ep_cancel_queued(dev, cfg);
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_ep_set_halt(const struct device *dev,
++				     struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++
++	LOG_DBG("Set halt ep 0x%02x", cfg->addr);
++
++	/* A control endpoint stall is terminated by the next SETUP packet. */
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		wch_set_tx_resp(regs, ep, WCH_UEP_T_RES_STALL);
++	} else {
++		wch_set_rx_resp(regs, ep, WCH_UEP_R_RES_STALL);
++	}
++
++	if (ep != 0U) {
++		cfg->stat.halted = true;
++	}
++
++	return 0;
++}
++
++static int udc_wch_usbhs_ep_clear_halt(const struct device *dev,
++				       struct udc_ep_config *const cfg)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++	uint8_t ep = USB_EP_GET_IDX(cfg->addr);
++	struct wch_ep_xfer *xfer = wch_ep_xfer_get(dev, ep);
++	unsigned int key;
++
++	LOG_DBG("Clear halt ep 0x%02x", cfg->addr);
++
++	if (ep == 0U) {
++		return 0;
++	}
++
++	key = irq_lock();
++
++	/* Clearing a halt resets the data toggle to DATA0. */
++	if (USB_EP_DIR_IS_IN(cfg->addr)) {
++		xfer->in_tog = 0U;
++		xfer->in_zlp = 0U;
++		regs->ep[ep].tx_ctrl = WCH_UEP_T_RES_NAK;
++	} else {
++		xfer->out_tog = 0U;
++		regs->ep[ep].rx_ctrl = WCH_UEP_R_RES_NAK;
++	}
++
++	cfg->stat.halted = false;
++	udc_ep_set_busy(cfg, false);
++
++	if (udc_buf_peek(cfg) != NULL) {
++		if (USB_EP_DIR_IS_IN(cfg->addr)) {
++			wch_ep_in_next(dev, cfg);
++		} else {
++			wch_ep_out_next(dev, cfg);
++		}
++	}
++
++	irq_unlock(key);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_set_address(const struct device *dev, const uint8_t addr)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++
++	LOG_DBG("Set address %u for %s", addr, dev->name);
++
++	regs->dev_ad = addr & WCH_DEV_AD_MASK;
++
++	return 0;
++}
++
++static int udc_wch_usbhs_host_wakeup(const struct device *dev)
++{
++	ARG_UNUSED(dev);
++
++	/* The controller does not provide a device remote wakeup trigger. */
++	return -ENOTSUP;
++}
++
++static enum udc_bus_speed udc_wch_usbhs_device_speed(const struct device *dev)
++{
++	volatile struct wch_usbhs_regs *regs = wch_regs(dev);
++
++	if ((regs->speed_type & WCH_SPEED_TYPE_MASK) == WCH_SPEED_TYPE_HIGH) {
++		return UDC_BUS_SPEED_HS;
++	}
++
++	return UDC_BUS_SPEED_FS;
++}
++
++/* An application with software disconnect may have a full-speed-only
++ * configuration. Sample the policy before enabling the pull-up, once
++ * per enumeration. The controller's hardware capabilities do not change. */
++bool udc_wch_usbhs_force_fs(const struct device *dev);
++
++__weak bool udc_wch_usbhs_force_fs(const struct device *dev)
++{
++	ARG_UNUSED(dev);
++	return false;
++}
++
++static int udc_wch_usbhs_enable(const struct device *dev)
++{
++	const struct udc_wch_usbhs_config *config = dev->config;
++	volatile struct wch_usbhs_regs *regs = config->base;
++	struct udc_wch_usbhs_data *priv = udc_get_private(dev);
++	int ret;
++
++	LOG_DBG("Enable device %s", dev->name);
++
++	ret = clock_control_on(config->clk_dev,
++			       (clock_control_subsys_t)(uintptr_t)config->clk_id);
++	if (ret != 0) {
++		LOG_ERR("Failed to enable USBHS clock");
++		return ret;
++	}
++
++	wch_usbhs_pll_enable();
++
++	/* Reset the controller and the attached PHY. */
++	regs->control = WCH_UC_CLR_ALL | WCH_UC_RESET_SIE;
++	k_busy_wait(10);
++	regs->control &= ~WCH_UC_RESET_SIE;
++	regs->host_ctrl = WCH_UH_PHY_SUSPENDM;
++
++	regs->control = WCH_UC_DMA_EN | WCH_UC_INT_BUSY;
++	if (config->hs && !udc_wch_usbhs_force_fs(dev)) {
++		regs->control |= WCH_UC_SPEED_HIGH;
++	}
++
++	regs->int_en = WCH_INT_EN_DEFAULT;
++	if (IS_ENABLED(CONFIG_UDC_ENABLE_SOF)) {
++		regs->int_en |= WCH_UIF_SOF_ACT;
++	}
++
++	regs->dev_ad = 0;
++	regs->buf_mode = 0;
++	regs->endp_config = 0;
++	regs->endp_type = 0;
++
++	for (uint8_t ep = 0U; ep < config->num_of_eps; ep++) {
++		priv->ep[ep].in_tog = 0U;
++		priv->ep[ep].out_tog = 0U;
++		priv->ep[ep].in_zlp = 0U;
++		priv->ep[ep].in_len = 0U;
++		priv->ep[ep].out_len = 0U;
++		regs->max_len[ep].max_len = 0;
++		regs->ep[ep].tx_len = 0;
++		regs->ep[ep].tx_ctrl = WCH_UEP_T_RES_NAK;
++		regs->ep[ep].rx_ctrl = WCH_UEP_R_RES_NAK;
++	}
++
++	priv->ep[0].in_tog = 1U;
++	regs->uep0_dma = (uint32_t)(uintptr_t)priv->ep0_buf;
++	regs->max_len[0].max_len = WCH_USBHS_EP0_MPS;
++	regs->ep[0].tx_ctrl = WCH_UEP_T_RES_NAK | WCH_UEP_T_TOG_DATA1;
++	regs->ep[0].rx_ctrl = WCH_UEP_R_RES_ACK;
++
++	ret = udc_ep_enable_internal(dev, USB_CONTROL_EP_OUT, USB_EP_TYPE_CONTROL,
++				     WCH_USBHS_EP0_MPS, 0);
++	if (ret != 0) {
++		LOG_ERR("Failed to enable control OUT endpoint");
++		return ret;
++	}
++
++	ret = udc_ep_enable_internal(dev, USB_CONTROL_EP_IN, USB_EP_TYPE_CONTROL,
++				     WCH_USBHS_EP0_MPS, 0);
++	if (ret != 0) {
++		LOG_ERR("Failed to enable control IN endpoint");
++		return ret;
++	}
++
++	config->irq_enable_func(dev);
++
++	/* Attach the device to the bus. */
++	regs->control |= WCH_UC_DEV_PU_EN;
++
++	return 0;
++}
++
++static int udc_wch_usbhs_disable(const struct device *dev)
++{
++	const struct udc_wch_usbhs_config *config = dev->config;
++	volatile struct wch_usbhs_regs *regs = config->base;
++
++	LOG_DBG("Disable device %s", dev->name);
++
++	config->irq_disable_func(dev);
++
++	/* Detach first, then tear the endpoints down. */
++	regs->control &= ~WCH_UC_DEV_PU_EN;
++
++	if (udc_ep_disable_internal(dev, USB_CONTROL_EP_IN) != 0) {
++		LOG_DBG("Control IN endpoint was not enabled");
++	}
++
++	if (udc_ep_disable_internal(dev, USB_CONTROL_EP_OUT) != 0) {
++		LOG_DBG("Control OUT endpoint was not enabled");
++	}
++
++	regs->control = WCH_UC_CLR_ALL | WCH_UC_RESET_SIE;
++	k_busy_wait(10);
++	regs->control = 0;
++
++	(void)clock_control_off(config->clk_dev,
++				(clock_control_subsys_t)(uintptr_t)config->clk_id);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_init(const struct device *dev)
++{
++	LOG_DBG("Init device %s", dev->name);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_shutdown(const struct device *dev)
++{
++	LOG_DBG("Shutdown device %s", dev->name);
++
++	return 0;
++}
++
++static int udc_wch_usbhs_driver_preinit(const struct device *dev)
++{
++	const struct udc_wch_usbhs_config *config = dev->config;
++	struct udc_data *data = dev->data;
++	uint16_t mps = config->hs ? 1024U : 64U;
++	int err;
++
++	k_mutex_init(&data->mutex);
++
++	data->caps.rwup = false;
++	data->caps.mps0 = UDC_MPS0_64;
++	/*
++	 * The controller does not acknowledge the status stage of a control
++	 * transfer by itself, the stack has to queue a status buffer.
++	 */
++	data->caps.out_ack = false;
++	data->caps.addr_before_status = false;
++	data->caps.hs = config->hs;
++
++	for (uint8_t i = 0U; i < config->num_of_eps; i++) {
++		struct udc_ep_config *out = &config->ep_cfg_out[i];
++		struct udc_ep_config *in = &config->ep_cfg_in[i];
++
++		out->addr = USB_EP_DIR_OUT | i;
++		out->caps.out = 1;
++		in->addr = USB_EP_DIR_IN | i;
++		in->caps.in = 1;
++
++		if (i == 0U) {
++			out->caps.control = 1;
++			out->caps.mps = WCH_USBHS_EP0_MPS;
++			in->caps.control = 1;
++			in->caps.mps = WCH_USBHS_EP0_MPS;
++		} else {
++			out->caps.bulk = 1;
++			out->caps.interrupt = 1;
++			out->caps.iso = 1;
++			out->caps.mps = mps;
++			in->caps.bulk = 1;
++			in->caps.interrupt = 1;
++			in->caps.iso = 1;
++			in->caps.mps = mps;
++		}
++
++		err = udc_register_ep(dev, out);
++		if (err != 0) {
++			LOG_ERR("Failed to register OUT endpoint %u", i);
++			return err;
++		}
++
++		err = udc_register_ep(dev, in);
++		if (err != 0) {
++			LOG_ERR("Failed to register IN endpoint %u", i);
++			return err;
++		}
++	}
++
++	LOG_INF("Device %p, %u endpoints, High-Speed capable: %d", dev,
++		config->num_of_eps, config->hs);
++
++	return 0;
++}
++
++static void udc_wch_usbhs_lock(const struct device *dev)
++{
++	udc_lock_internal(dev, K_FOREVER);
++}
++
++static void udc_wch_usbhs_unlock(const struct device *dev)
++{
++	udc_unlock_internal(dev);
++}
++
++static const struct udc_api udc_wch_usbhs_api = {
++	.lock = udc_wch_usbhs_lock,
++	.unlock = udc_wch_usbhs_unlock,
++	.device_speed = udc_wch_usbhs_device_speed,
++	.init = udc_wch_usbhs_init,
++	.enable = udc_wch_usbhs_enable,
++	.disable = udc_wch_usbhs_disable,
++	.shutdown = udc_wch_usbhs_shutdown,
++	.set_address = udc_wch_usbhs_set_address,
++	.host_wakeup = udc_wch_usbhs_host_wakeup,
++	.ep_enable = udc_wch_usbhs_ep_enable,
++	.ep_disable = udc_wch_usbhs_ep_disable,
++	.ep_set_halt = udc_wch_usbhs_ep_set_halt,
++	.ep_clear_halt = udc_wch_usbhs_ep_clear_halt,
++	.ep_enqueue = udc_wch_usbhs_ep_enqueue,
++	.ep_dequeue = udc_wch_usbhs_ep_dequeue,
++};
++
++#define UDC_WCH_USBHS_HS_ENABLED(n)                                                    \
++	(IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED) &&                   \
++	 (DT_INST_ENUM_IDX_OR(n, maximum_speed, 2) == 2))
++
++#define UDC_WCH_USBHS_DEVICE_DEFINE(n)                                                 \
++	K_THREAD_STACK_DEFINE(udc_wch_usbhs_stack_##n,                                 \
++			      CONFIG_UDC_WCH_USBHS_STACK_SIZE);                        \
++										       \
++	static void udc_wch_usbhs_irq_enable_##n(const struct device *dev)             \
++	{                                                                              \
++		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), wch_usbhs_isr,   \
++			    DEVICE_DT_INST_GET(n), 0);                                 \
++		irq_enable(DT_INST_IRQN(n));                                           \
++	}                                                                              \
++										       \
++	static void udc_wch_usbhs_irq_disable_##n(const struct device *dev)            \
++	{                                                                              \
++		irq_disable(DT_INST_IRQN(n));                                          \
++	}                                                                              \
++										       \
++	static void udc_wch_usbhs_thread_##n(void *arg1, void *arg2, void *arg3)       \
++	{                                                                              \
++		const struct device *dev = (const struct device *)arg1;                \
++										       \
++		ARG_UNUSED(arg2);                                                      \
++		ARG_UNUSED(arg3);                                                      \
++										       \
++		while (true) {                                                         \
++			wch_thread_handler(dev);                                       \
++		}                                                                      \
++	}                                                                              \
++										       \
++	static struct udc_ep_config                                                    \
++		ep_cfg_out_##n[DT_INST_PROP(n, num_bidir_endpoints)];                  \
++	static struct udc_ep_config                                                    \
++		ep_cfg_in_##n[DT_INST_PROP(n, num_bidir_endpoints)];                   \
++										       \
++	static const struct udc_wch_usbhs_config udc_wch_usbhs_config_##n = {          \
++		.base = (volatile struct wch_usbhs_regs *)DT_INST_REG_ADDR(n),         \
++		.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                      \
++		.clk_id = DT_INST_CLOCKS_CELL(n, id),                                  \
++		.irq_enable_func = udc_wch_usbhs_irq_enable_##n,                       \
++		.irq_disable_func = udc_wch_usbhs_irq_disable_##n,                     \
++		.num_of_eps = DT_INST_PROP(n, num_bidir_endpoints),                    \
++		.ep_cfg_in = ep_cfg_in_##n,                                            \
++		.ep_cfg_out = ep_cfg_out_##n,                                          \
++		.hs = UDC_WCH_USBHS_HS_ENABLED(n),                                     \
++	};                                                                             \
++										       \
++	static struct udc_wch_usbhs_data udc_wch_usbhs_priv_##n;                       \
++										       \
++	static struct udc_data udc_data_##n = {                                        \
++		.mutex = Z_MUTEX_INITIALIZER(udc_data_##n.mutex),                      \
++		.priv = &udc_wch_usbhs_priv_##n,                                       \
++	};                                                                             \
++										       \
++	static int udc_wch_usbhs_init_##n(const struct device *dev)                    \
++	{                                                                              \
++		struct udc_wch_usbhs_data *priv = udc_get_private(dev);                \
++										       \
++		k_event_init(&priv->events);                                           \
++		k_thread_create(&priv->thread_data, udc_wch_usbhs_stack_##n,           \
++				K_THREAD_STACK_SIZEOF(udc_wch_usbhs_stack_##n),        \
++				udc_wch_usbhs_thread_##n, (void *)dev, NULL, NULL,     \
++				K_PRIO_COOP(CONFIG_UDC_WCH_USBHS_THREAD_PRIORITY),     \
++				K_ESSENTIAL, K_NO_WAIT);                               \
++		k_thread_name_set(&priv->thread_data, dev->name);                      \
++										       \
++		return udc_wch_usbhs_driver_preinit(dev);                              \
++	}                                                                              \
++										       \
++	DEVICE_DT_INST_DEFINE(n, udc_wch_usbhs_init_##n, NULL, &udc_data_##n,          \
++			      &udc_wch_usbhs_config_##n, POST_KERNEL,                  \
++			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &udc_wch_usbhs_api);
++
++DT_INST_FOREACH_STATUS_OKAY(UDC_WCH_USBHS_DEVICE_DEFINE)
+diff --git a/dts/bindings/usb/wch,ch32-usbfs.yaml b/dts/bindings/usb/wch,ch32-usbfs.yaml
+new file mode 100644
+--- /dev/null
++++ b/dts/bindings/usb/wch,ch32-usbfs.yaml
+@@ -0,0 +1,25 @@
++# Copyright (c) 2026 Zephyr contributors
++# SPDX-License-Identifier: Apache-2.0
++
++description: |
++  WCH CH32V30x USBFS (USB 2.0 Full-Speed, 12 Mbit/s) device controller.
++
++  The controller has 8 bidirectional endpoints (EP0..EP7). Every endpoint
++  number has a single DMA base address register that points at a 64 byte
++  packet area; when both directions of an endpoint are enabled the receive
++  buffer is at the base address and the transmit buffer at base + 64 bytes,
++  otherwise the enabled direction uses the base address itself.
++
++compatible: "wch,ch32-usbfs"
++
++include: [usb-ep.yaml]
++
++properties:
++  reg:
++    required: true
++
++  interrupts:
++    required: true
++
++  clocks:
++    required: true
+diff --git a/dts/bindings/usb/wch,ch32-usbhs.yaml b/dts/bindings/usb/wch,ch32-usbhs.yaml
+new file mode 100644
+--- /dev/null
++++ b/dts/bindings/usb/wch,ch32-usbhs.yaml
+@@ -0,0 +1,27 @@
++# Copyright (c) 2026 Zephyr contributors
++# SPDX-License-Identifier: Apache-2.0
++
++description: |
++  WCH CH32V305/CH32V307 USBHS (USB 2.0 High-Speed, 480 Mbit/s) device
++  controller.
++
++  The controller has 16 bidirectional endpoints (EP0..EP15). Each endpoint
++  number provides an independent RX and TX DMA address register, therefore
++  IN and OUT transfers of the same endpoint number can be used
++  simultaneously. When only one direction of an endpoint number is enabled
++  the DMA register of the other direction may be used as a second buffer
++  (hardware ping-pong) by setting the BUF_MODE register.
++
++compatible: "wch,ch32-usbhs"
++
++include: [usb-ep.yaml]
++
++properties:
++  reg:
++    required: true
++
++  interrupts:
++    required: true
++
++  clocks:
++    required: true
+diff --git a/dts/riscv/wch/ch32v305/ch32v305.dtsi b/dts/riscv/wch/ch32v305/ch32v305.dtsi
+new file mode 100644
+--- /dev/null
++++ b/dts/riscv/wch/ch32v305/ch32v305.dtsi
+@@ -0,0 +1,124 @@
++/*
++ * Copyright (c) 2026 James Bennion-Pedley
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <wch/qingke-v4f.dtsi>
++#include <wch/common/ch32v20x_30x_common.dtsi>
++
++/ {
++	soc {
++		usbhs: usb@40023400 {
++			compatible = "wch,ch32-usbhs";
++			reg = <0x40023400 0x400>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_USBHS>;
++			interrupt-parent = <&pfic>;
++			interrupts = <85>;
++			num-bidir-endpoints = <16>;
++			maximum-speed = "high-speed";
++			status = "disabled";
++		};
++
++		pinctrl: pin-controller@40010000 {
++			gpioe: gpio@40011800 {
++				compatible = "wch,gpio";
++				reg = <0x40011800 0x20>;
++				gpio-controller;
++				#gpio-cells = <2>;
++				ngpios = <8>;
++				clocks = <&rcc CH32V20X_V30X_CLOCK_IOPE>;
++			};
++		};
++
++		usart2: uart@40004400 {
++			compatible = "wch,usart";
++			reg = <0x40004400 0x20>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_USART2>;
++			interrupt-parent = <&pfic>;
++			interrupts = <54>;
++			status = "disabled";
++		};
++
++		usart3: uart@40004800 {
++			compatible = "wch,usart";
++			reg = <0x40004800 0x20>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_USART3>;
++			interrupt-parent = <&pfic>;
++			interrupts = <55>;
++			status = "disabled";
++		};
++
++		usart4: uart@40004c00 {
++			compatible = "wch,usart";
++			reg = <0x40004c00 0x20>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_USART4>;
++			interrupt-parent = <&pfic>;
++			interrupts = <68>;
++			status = "disabled";
++		};
++
++		usart5: uart@40005000 {
++			compatible = "wch,usart";
++			reg = <0x40005000 0x20>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_USART5>;
++			interrupt-parent = <&pfic>;
++			interrupts = <69>;
++			status = "disabled";
++		};
++
++		spi2: spi@40003800 {
++			compatible = "wch,spi";
++			reg = <0x40003800 0x24>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_SPI2>;
++			interrupt-parent = <&pfic>;
++			interrupts = <52>;
++			status = "disabled";
++			#address-cells = <1>;
++			#size-cells = <0>;
++		};
++
++		spi3: spi@40003c00 {
++			compatible = "wch,spi";
++			reg = <0x40003c00 0x24>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_SPI3>;
++			interrupt-parent = <&pfic>;
++			interrupts = <67>;
++			status = "disabled";
++			#address-cells = <1>;
++			#size-cells = <0>;
++		};
++
++		i2c2: i2c@40005800 {
++			compatible = "wch,i2c";
++			reg = <0x40005800 0x400>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_I2C2>;
++			interrupt-parent = <&pfic>;
++			interrupts = <49>, <50>;
++			status = "disabled";
++			#address-cells = <1>;
++			#size-cells = <0>;
++		};
++	};
++};
++
++&clk_hse {
++	clock-frequency = <DT_FREQ_M(8)>;
++};
++
++&pll {
++	mul = <18>;
++};
++
++&sram0 {
++	reg = <0x20000000 DT_SIZE_K(32)>;
++};
++
++&flash0 {
++	reg = <0x08000000 DT_SIZE_K(128)>;
++	ranges = <0x0 0x08000000 DT_SIZE_K(128)>;
++};
++
++&cpu0 {
++	clock-frequency = <DT_FREQ_M(144)>;
++};
+diff --git a/dts/riscv/wch/ch32v305/ch32v305fb.dtsi b/dts/riscv/wch/ch32v305/ch32v305fb.dtsi
+new file mode 100644
+--- /dev/null
++++ b/dts/riscv/wch/ch32v305/ch32v305fb.dtsi
+@@ -0,0 +1,33 @@
++/*
++ * Copyright (c) 2026 James Bennion-Pedley
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <wch/ch32v305/ch32v305.dtsi>
++
++/* TSSOP20, CH32V30x datasheet V3.5. PA1/PA5, PA9/PA13 and PA8/PC9
++ * share pads. Never configure both GPIOs of a pair as outputs.
++ */
++&gpioa {
++	ngpios = <16>;
++	gpio-reserved-ranges = <0 1>, <2 3>, <6 2>, <10 3>, <15 1>;
++};
++
++&gpiob {
++	ngpios = <16>;
++	gpio-reserved-ranges = <0 6>, <8 2>;
++};
++
++&gpioc {
++	ngpios = <16>;
++	gpio-reserved-ranges = <0 6>, <10 6>;
++};
++
++&gpiod {
++	ngpios = <2>;
++};
++
++&gpioe {
++	status = "disabled";
++};
+diff --git a/dts/riscv/wch/common/ch32v20x_30x_common.dtsi b/dts/riscv/wch/common/ch32v20x_30x_common.dtsi
+new file mode 100644
+--- /dev/null
++++ b/dts/riscv/wch/common/ch32v20x_30x_common.dtsi
+@@ -0,0 +1,208 @@
++/*
++ * Copyright (c) 2025 James Bennion-Pedley
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <freq.h>
++#include <mem.h>
++
++#include <zephyr/dt-bindings/gpio/gpio.h>
++#include <zephyr/dt-bindings/i2c/i2c.h>
++#include <zephyr/dt-bindings/clock/ch32v20x_30x-clocks.h>
++
++/ {
++	chosen {
++		zephyr,entropy = &rng;
++	};
++
++	clocks {
++		clk_hse: clk-hse {
++			#clock-cells = <0>;
++			compatible = "wch,ch32v00x-hse-clock";
++			clock-frequency = <DT_FREQ_M(8)>;
++			status = "disabled";
++		};
++
++		clk_hsi: clk-hsi {
++			#clock-cells = <0>;
++			compatible = "wch,ch32v00x-hsi-clock";
++			clock-frequency = <DT_FREQ_M(8)>;
++			status = "disabled";
++		};
++
++		clk_lsi: clk-lsi {
++			#clock-cells = <0>;
++			compatible = "fixed-clock";
++			clock-frequency = <DT_FREQ_K(32)>;
++			status = "disabled";
++		};
++
++		pll: pll {
++			#clock-cells = <0>;
++			compatible = "wch,ch32v20x_30x-pll-clock";
++			mul = <18>;
++			status = "disabled";
++		};
++	};
++
++	soc {
++		sram0: memory@20000000 {
++			compatible = "mmio-sram";
++		};
++
++		flash: flash-controller@40022000 {
++			compatible = "wch,ch32v20x_30x-flash-controller";
++			reg = <0x40022000 0x400>;
++			ranges;
++
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			flash0: flash@8000000 {
++				compatible = "soc-nv-flash";
++				ranges = <0x0 0x08000000 DT_SIZE_K(480)>;
++
++				#address-cells = <1>;
++				#size-cells = <1>;
++			};
++		};
++
++		pwr: pwr@40007000 {
++			compatible = "wch,pwr";
++			reg = <0x40007000 16>;
++		};
++
++		iwdg: watchdog@40003000 {
++			compatible = "wch,iwdg";
++			reg = <0x40003000 0x10>;
++			status = "disabled";
++		};
++
++		exti: interrupt-controller@40010400 {
++			compatible = "wch,exti";
++			#address-cells = <0>;
++			interrupt-controller;
++			#interrupt-cells = <1>;
++			reg = <0x40010400 16>;
++			interrupt-parent = <&pfic>;
++			num-lines = <16>;
++			line-ranges = <0 1>, <1 1>, <2 1>, <3 1>, <4 1>,
++				      <5 5>, <10 6>;
++			interrupts = <22 23 24 25 26 39 56>;
++			interrupt-names = "line0", "line1", "line2", "line3",
++					  "line4", "line5-9", "line10-15";
++			status = "disabled";
++		};
++
++		pinctrl: pin-controller@40010000 {
++			compatible = "wch,20x_30x-afio";
++			reg = <0x40010000 16>;
++			#address-cells = <1>;
++			#size-cells = <1>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_AFIO>;
++
++			gpioa: gpio@40010800 {
++				compatible = "wch,gpio";
++				reg = <0x40010800 0x20>;
++				gpio-controller;
++				#gpio-cells = <2>;
++				ngpios = <8>;
++				clocks = <&rcc CH32V20X_V30X_CLOCK_IOPA>;
++			};
++
++			gpiob: gpio@40010c00 {
++				compatible = "wch,gpio";
++				reg = <0x40010c00 0x20>;
++				gpio-controller;
++				#gpio-cells = <2>;
++				ngpios = <8>;
++				clocks = <&rcc CH32V20X_V30X_CLOCK_IOPB>;
++			};
++
++			gpioc: gpio@40011000 {
++				compatible = "wch,gpio";
++				reg = <0x40011000 0x20>;
++				gpio-controller;
++				#gpio-cells = <2>;
++				ngpios = <8>;
++				clocks = <&rcc CH32V20X_V30X_CLOCK_IOPC>;
++			};
++
++			gpiod: gpio@40011400 {
++				compatible = "wch,gpio";
++				reg = <0x40011400 0x20>;
++				gpio-controller;
++				#gpio-cells = <2>;
++				ngpios = <8>;
++				clocks = <&rcc CH32V20X_V30X_CLOCK_IOPD>;
++			};
++		};
++
++		usart1: uart@40013800 {
++			compatible = "wch,usart";
++			reg = <0x40013800 0x20>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_USART1>;
++			interrupt-parent = <&pfic>;
++			interrupts = <53>;
++			status = "disabled";
++		};
++
++		spi1: spi@40013000 {
++			compatible = "wch,spi";
++			reg = <0x40013000 0x24>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_SPI1>;
++			interrupt-parent = <&pfic>;
++			interrupts = <51>;
++			status = "disabled";
++			#address-cells = <1>;
++			#size-cells = <0>;
++		};
++
++		i2c1: i2c@40005400 {
++			compatible = "wch,i2c";
++			reg = <0x40005400 0x400>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_I2C1>;
++			interrupt-parent = <&pfic>;
++			interrupts = <47>, <48>;
++			status = "disabled";
++			#address-cells = <1>;
++			#size-cells = <0>;
++		};
++
++		rcc: rcc@40021000 {
++			compatible = "wch,rcc";
++			reg = <0x40021000 16>;
++			#clock-cells = <1>;
++			status = "okay";
++		};
++
++		rng: rng@40023c00 {
++			compatible = "wch,rng";
++			reg = <0x40023c00 12>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_RNG>;
++			status = "disabled";
++		};
++
++		dma1: dma@40020000 {
++			compatible = "wch,wch-dma";
++			reg = <0x40020000 0xa8>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_DMA1>;
++			#dma-cells = <1>;
++			interrupt-parent = <&pfic>;
++			interrupts = <27>, <28>, <29>, <30>, <31>, <32>, <33>;
++			dma-channels = <7>;
++		};
++
++		dma2: dma@40020400 {
++			compatible = "wch,wch-dma";
++			reg = <0x40020400 0xd8>;
++			clocks = <&rcc CH32V20X_V30X_CLOCK_DMA2>;
++			#dma-cells = <1>;
++			interrupt-parent = <&pfic>;
++			interrupts = <72>, <73>, <74>, <75>, <76>, <98>, <99>, <100>,
++				     <101>, <102>, <103>;
++			dma-channels = <11>;
++		};
++	};
++};
+diff --git a/soc/wch/ch32v/qingke_v4f/Kconfig.defconfig.ch32v305 b/soc/wch/ch32v/qingke_v4f/Kconfig.defconfig.ch32v305
+new file mode 100644
+--- /dev/null
++++ b/soc/wch/ch32v/qingke_v4f/Kconfig.defconfig.ch32v305
+@@ -0,0 +1,12 @@
++# Copyright (c) 2026 James Bennion-Pedley
++# SPDX-License-Identifier: Apache-2.0
++
++if SOC_CH32V305
++
++config VECTOR_TABLE_SIZE
++	default 103
++
++config NUM_IRQS
++	default 128
++
++endif # SOC_CH32V305
+diff --git a/soc/wch/ch32v/qingke_v4f/Kconfig.soc.ch32v305 b/soc/wch/ch32v/qingke_v4f/Kconfig.soc.ch32v305
+new file mode 100644
+--- /dev/null
++++ b/soc/wch/ch32v/qingke_v4f/Kconfig.soc.ch32v305
+@@ -0,0 +1,9 @@
++# Copyright (c) 2026 James Bennion-Pedley
++# SPDX-License-Identifier: Apache-2.0
++
++config SOC_CH32V305
++	bool
++	select SOC_SERIES_QINGKE_V4F
++
++config SOC
++	default "ch32v305" if SOC_CH32V305

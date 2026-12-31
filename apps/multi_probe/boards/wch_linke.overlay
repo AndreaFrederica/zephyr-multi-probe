@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/* 72 MHz PCLK1 lets USART3 cover 1200 through 921600 baud. */
+&rcc {
+	apb1-prescaler = <2>;
+};
+
+/ {
+	probe: debug-probe {
+		compatible = "zephyr,multi-probe";
+		led-gpios = <&gpioc 9 GPIO_ACTIVE_LOW>;
+		target_a: target-a {
+			clk-gpios = <&gpioa 14 GPIO_ACTIVE_HIGH>;
+			dio-gpios = <&gpioa 13 GPIO_ACTIVE_HIGH>;
+			reset-gpios = <&gpioc 8 GPIO_ACTIVE_LOW>;
+			tdi-gpios = <&gpiob 15 GPIO_ACTIVE_HIGH>;
+			tdo-gpios = <&gpiob 14 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+probe_uart: &usart3 {
+	status = "okay";
+};
+
+#include "one_cdc.dtsi"

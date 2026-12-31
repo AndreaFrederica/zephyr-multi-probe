@@ -1,0 +1,112 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* EVT-R1 expansion example. Keep USART1 as console and USART2 as UART A0.
+ * USB and target labels use the same numbering even if DT instance indices
+ * change, since each bridge holds an explicit phandle to its CDC peer.
+ */
+#include <zephyr/dt-bindings/pinctrl/ch32v20x_30x-pinctrl.h>
+
+&pinctrl {
+	probe_usart3: probe-usart3 {
+		group1 {
+			pinmux = <USART3_TX_PB10_0>;
+			output-high;
+			drive-push-pull;
+			slew-rate = "max-speed-10mhz";
+		};
+		group2 {
+			pinmux = <USART3_RX_PB11_0>;
+			bias-pull-up;
+		};
+	};
+
+	probe_usart4: probe-usart4 {
+		group1 {
+			pinmux = <USART4_TX_PB0_0>;
+			output-high;
+			drive-push-pull;
+			slew-rate = "max-speed-10mhz";
+		};
+		group2 {
+			pinmux = <USART4_RX_PB1_0>;
+			bias-pull-up;
+		};
+	};
+
+	probe_usart5: probe-usart5 {
+		group1 {
+			pinmux = <USART5_TX_PC12_0>;
+			output-high;
+			drive-push-pull;
+			slew-rate = "max-speed-10mhz";
+		};
+		group2 {
+			pinmux = <USART5_RX_PD2_0>;
+			bias-pull-up;
+		};
+	};
+};
+
+&usart3 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&probe_usart3>;
+	pinctrl-names = "default";
+};
+
+&usart4 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&probe_usart4>;
+	pinctrl-names = "default";
+};
+
+&usart5 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&probe_usart5>;
+	pinctrl-names = "default";
+};
+
+&probe_cdc {
+	label = "Target UART A0";
+};
+
+&zephyr_udc0 {
+	probe_cdc1: probe-cdc1 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Target UART A1";
+	};
+
+	probe_cdc2: probe-cdc2 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Target UART B0";
+	};
+
+	probe_cdc3: probe-cdc3 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Target UART B1";
+	};
+};
+
+/ {
+	target-serial1 {
+		compatible = "zephyr,probe-uart";
+		uart = <&usart3>;
+		cdc = <&probe_cdc1>;
+		tcp-port = <7001>;
+	};
+
+	target-serial2 {
+		compatible = "zephyr,probe-uart";
+		uart = <&usart4>;
+		cdc = <&probe_cdc2>;
+		tcp-port = <7002>;
+	};
+
+	target-serial3 {
+		compatible = "zephyr,probe-uart";
+		uart = <&usart5>;
+		cdc = <&probe_cdc3>;
+		tcp-port = <7003>;
+	};
+};

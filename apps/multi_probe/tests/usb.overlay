@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/delete-node/ &zephyr_udc0;
+
+/ {
+	test_uart: test-uart {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		tx-fifo-size = <2048>;
+		rx-fifo-size = <2048>;
+		latch-buffer-size = <16>;
+	};
+
+	zephyr_uhc0: virtual-host {
+		compatible = "zephyr,uhc-virtual";
+		zephyr_udc0: virtual-device {
+			compatible = "zephyr,udc-virtual";
+			num-bidir-endpoints = <8>;
+			maximum-speed = "full-speed";
+			probe_cdc: probe-cdc {
+				compatible = "zephyr,cdc-acm-uart";
+				label = "Target UART";
+			};
+		};
+	};
+};
+
+&serial_a {
+	uart = <&test_uart>;
+	cdc = <&probe_cdc>;
+};

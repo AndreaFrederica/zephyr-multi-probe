@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+&target_a {
+	oe-gpios = <&gpio0 12 GPIO_ACTIVE_LOW>;
+	vref-good-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;
+};
+
+&zephyr_udc0 {
+	num-bidir-endpoints = <16>;
+	probe_cdc1: probe-cdc1 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Target UART 1";
+	};
+
+	probe_cdc2: probe-cdc2 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Target UART 2";
+	};
+
+	probe_cdc3: probe-cdc3 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Target UART 3";
+	};
+};
+
+/ {
+	test_uart1: test-uart1 {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		latch-buffer-size = <16>;
+	};
+	target-serial1 {
+		compatible = "zephyr,probe-uart";
+		uart = <&test_uart1>;
+		cdc = <&probe_cdc1>;
+		tcp-port = <7001>;
+	};
+
+	test_uart2: test-uart2 {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		latch-buffer-size = <16>;
+	};
+	target-serial2 {
+		compatible = "zephyr,probe-uart";
+		uart = <&test_uart2>;
+		cdc = <&probe_cdc2>;
+		tcp-port = <7002>;
+	};
+
+	test_uart3: test-uart3 {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		latch-buffer-size = <16>;
+	};
+	target-serial3 {
+		compatible = "zephyr,probe-uart";
+		uart = <&test_uart3>;
+		cdc = <&probe_cdc3>;
+		tcp-port = <7003>;
+	};
+};

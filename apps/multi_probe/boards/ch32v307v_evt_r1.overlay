@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "ch32v30x.dtsi"
+
+/* S2 is wired to PA1 on the EVT-R1. */
+&target_a {
+	clk-gpios = <&gpioa 5 GPIO_ACTIVE_HIGH>;
+};

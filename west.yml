@@ -1,0 +1,14 @@
+manifest:
+  projects:
+    - name: zephyr
+      url: https://github.com/zephyrproject-rtos/zephyr
+      revision: 4679fa170be451cc2f163c21e8f0251b14db92a8
+      import:
+        name-allowlist:
+          - hal_wch
+          - cmsis
+          - cmsis_6
+          - hal_nordic
+          - hal_rpi_pico
+  self:
+    path: zephyr-multi-probe

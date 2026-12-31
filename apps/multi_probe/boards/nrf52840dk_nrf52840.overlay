@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	probe: debug-probe {
+		compatible = "zephyr,multi-probe";
+		led-gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+		target_a: target-a {
+			clk-gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;
+			dio-gpios = <&gpio1 4 GPIO_ACTIVE_HIGH>;
+			reset-gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
+			tdi-gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>;
+			tdo-gpios = <&gpio1 7 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+probe_uart: &uart1 {
+	status = "okay";
+};
+
+#include "one_cdc.dtsi"

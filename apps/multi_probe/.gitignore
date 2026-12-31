@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+/tools/linke-rv
+/tools/win32/linke-rv.exe
+!openocd/target/
+!openocd/target/*.cfg

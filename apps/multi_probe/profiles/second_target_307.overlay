@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Example wiring, independent of PA0/PA5 and the internal PHY on PC6..9. */
+&gpiod {
+	ngpios = <16>;
+};
+
+&probe {
+	target_b: target-b {
+		clk-gpios = <&gpiod 8 GPIO_ACTIVE_HIGH>;
+		dio-gpios = <&gpiod 9 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpiod 10 GPIO_ACTIVE_LOW>;
+		tdi-gpios = <&gpiod 11 GPIO_ACTIVE_HIGH>;
+		tdo-gpios = <&gpiod 12 GPIO_ACTIVE_HIGH>;
+	};
+};

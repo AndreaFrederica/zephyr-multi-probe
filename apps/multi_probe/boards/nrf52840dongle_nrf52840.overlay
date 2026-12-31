@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Minimal port for PCA10059. Only the two SWD signals plus a common ground. */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/* The board declares a USB console in DTS even when its backend is off.
+ * Keep the USB interface order owned by the app and leave the UART pins free.
+ */
+&board_cdc_acm_uart {
+	status = "disabled";
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+/ {
+	probe: debug-probe {
+		compatible = "zephyr,multi-probe";
+		target-a {
+			clk-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+			dio-gpios = <&gpio0 29 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};

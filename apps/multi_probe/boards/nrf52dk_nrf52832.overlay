@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	probe: debug-probe {
+		compatible = "zephyr,multi-probe";
+		host-uart = <&uart0>;
+		led-gpios = <&gpio0 17 GPIO_ACTIVE_LOW>;
+		target_a: target-a {
+			clk-gpios = <&gpio0 28 GPIO_ACTIVE_HIGH>;
+			dio-gpios = <&gpio0 29 GPIO_ACTIVE_HIGH>;
+			reset-gpios = <&gpio0 30 GPIO_ACTIVE_LOW>;
+			tdi-gpios = <&gpio0 31 GPIO_ACTIVE_HIGH>;
+			tdo-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&uart0 {
+	current-speed = <115200>;
+	/delete-property/ hw-flow-control;
+};
